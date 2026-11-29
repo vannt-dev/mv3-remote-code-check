@@ -48,7 +48,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "test": "npm run build && node --test \"test/*.test.ts\"",
+    "test": "npm run build && node --import ./test/setup.ts --test \"test/*.test.ts\"",
     "lint": "eslint . && tsc --noEmit && prettier --check .",
     "format": "prettier --write .",
     "check": "npm run lint && npm test",
