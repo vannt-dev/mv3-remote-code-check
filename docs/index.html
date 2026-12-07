@@ -618,6 +618,13 @@ bundles/esbuild-map: 1 warning(s): dynamic code, which the MV3 content security 
                 <code>--fail-on-dynamic-code</code> makes it fail the run.
               </td>
             </tr>
+            <tr>
+              <th><code>missing-file</code></th>
+              <td data-i18n="what.missing">
+                A file the manifest names (service worker, content script, page, icon, …) that is not in the package, or is there in another
+                case (<code>case-mismatch</code>), which breaks on Linux and ChromeOS. A warning.
+              </td>
+            </tr>
           </table>
         </div>
         <p class="sub" data-i18n="what.pkg" style="margin-top: 16px">
@@ -723,6 +730,8 @@ export default defineConfig({
             "<code>content_security_policy.extension_pages</code> cho phép nguồn script ngoài gói, hoặc <code>'unsafe-eval'</code>.",
           'what.dyn':
             '<code>eval(…)</code>, <code>new Function(…)</code> và timer nhận chuỗi trong file script. Mặc định chỉ cảnh báo; <code>--fail-on-dynamic-code</code> biến nó thành lỗi.',
+          'what.missing':
+            'File mà manifest nhắc tới (service worker, content script, trang, icon, …) nhưng không có trong gói, hoặc có nhưng khác hoa thường (<code>case-mismatch</code>), sẽ hỏng trên Linux và ChromeOS. Chỉ cảnh báo.',
           'what.pkg':
             'Mỗi kết quả trong file bundle ghi rõ package npm nào gây ra: chắc chắn khi file có source map (<code>from npm package lodash@4.17.21 via source map</code>), còn không thì đoán từ comment module của esbuild hoặc webpack và ghi rõ là đoán. Thông tin có trong output text, JSON và SARIF, không đổi exit code.',
           'act.h2': 'Trong CI, trước mỗi lần phát hành',

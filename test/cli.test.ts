@@ -96,7 +96,7 @@ test('sarif: one log for GitHub code scanning, every rule named, findings placed
   assert.equal(sarifRun.tool.driver.name, 'mv3-remote-code-check');
   assert.deepEqual(
     sarifRun.tool.driver.rules.map((rule) => rule.id),
-    ['cdn-address', 'remote-script-file', 'script-tag', 'script-tag-built', 'manifest-csp', 'dynamic-code']
+    ['cdn-address', 'remote-script-file', 'script-tag', 'script-tag-built', 'manifest-csp', 'dynamic-code', 'missing-file', 'case-mismatch']
   );
   assert.equal(sarifRun.results.length, 1);
   const [result] = sarifRun.results;

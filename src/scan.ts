@@ -6,6 +6,7 @@ import { locateDynamicCode } from './dynamic.ts';
 import { zipEntries, type PackageFile } from './zip.ts';
 import { OriginFinder, type NpmPackage } from './origin.ts';
 import { hintFor, type SdkHint } from './known-sdks.ts';
+import { checkManifestFiles, type FileRule } from './files.ts';
 
 /** Files the review reads as code or as markup that can load code. */
 export const SCANNED = /\.(?:m?js|cjs|html?|css|json|svg|xhtml)$/i;
@@ -20,7 +21,7 @@ export interface Finding {
   line?: number;
   column?: number;
   match: string;
-  rule: Rule;
+  rule: Rule | FileRule;
   detail?: string;
   /** The npm package the finding came from, when a source map or a bundler comment says so. */
   package?: NpmPackage;
@@ -40,7 +41,11 @@ export interface ScanResult {
   files: number;
   /** Remotely hosted code: what the Chrome Web Store rejects. */
   findings: Finding[];
-  /** Dynamic code (rule `dynamic-code`): blocked by the MV3 content security policy at run time. */
+  /**
+   * Dynamic code (rule `dynamic-code`), blocked by the MV3 content security policy at run time, and
+   * files the manifest names that the package lacks (`missing-file`) or has in another case
+   * (`case-mismatch`).
+   */
   warnings: Finding[];
 }
 
@@ -80,6 +85,14 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
       for (const finding of checkManifest(text)) {
         if (!allowed(finding.match)) findings.push({ file: file.name, ...finding });
       }
+    }
+  }
+  // every file counts as present, an excluded one too; only the manifest's own exclusion skips this
+  const manifest = files.find((f) => f.name === manifestName);
+  if (manifest && manifestName && !excluded.some((re) => re.test(manifestName))) {
+    const names = files.map((f) => f.name);
+    for (const { line, column, ...finding } of checkManifestFiles(manifest.read().toString('utf8'), manifestName, names)) {
+      if (!allowed(finding.match)) warnings.push({ file: manifestName, ...(line ? { line, column } : {}), ...finding });
     }
   }
   return { files: count, findings, warnings };

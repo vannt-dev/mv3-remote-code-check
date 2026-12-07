@@ -53,6 +53,30 @@ see `Function("…")` without `new`, indirect eval such as `(0, eval)(x)`, or a 
 that holds a string. `--allow` and `--exclude` apply to warnings as well; a script that runs only in
 a sandboxed page (`sandbox.pages` in the manifest), where eval is allowed, is one to `--exclude`.
 
+### Warning: files the manifest names
+
+| Rule            | Example                                                                    |
+| --------------- | -------------------------------------------------------------------------- |
+| `missing-file`  | `"service_worker": "background.js"` with no `background.js` in the package |
+| `case-mismatch` | `"icons": { "16": "icon.png" }` when the package has `Icon.png`            |
+
+The manifest's own references are checked against the files of the package: the background service
+worker, scripts and page, `content_scripts` `js` and `css`, the popup, options, DevTools, side panel,
+sandbox and `chrome_url_overrides` pages, every icon (`icons`, `action`, `browser_action`,
+`page_action`), `web_accessible_resources`, `declarative_net_request` rule files,
+`storage.managed_schema` and, for `default_locale`, `_locales/<locale>/messages.json`. Manifest V2
+forms are read too. Chrome does not load an extension whose content script or icon is missing, and a
+missing page or service worker breaks when it is opened. A name that differs only in case works on
+Windows and macOS, whose disks ignore case, and breaks on Linux and ChromeOS.
+
+These are **warnings**, like dynamic code: listed in every format (`::warning` annotations, SARIF
+level `warning`, the `warnings` array in JSON) and never a change to the exit code, also with
+`--fail-on-dynamic-code`. Paths are read from the manifest's folder; a leading `/`, a `?query` and a
+`#fragment` are ignored. Globs (`images/*`), folders, addresses, `__MSG_…__` messages and paths in
+`node_modules` are not checked. `--allow <path>` leaves a reference out; `--exclude` does not make a
+file missing, it only stops the file from being read. The Vite plugin does not fail the build on
+them.
+
 ### Which npm package it came from
 
 A finding in a bundle such as `dist/vendor.js` names the npm package it came from when it can, so
@@ -141,7 +165,7 @@ before anything is printed: if one cannot be read, the command exits 2 with the 
 
 The exit code is 0 when the package is clean, 1 when remotely hosted code was found, and 2 on a usage
 error, an unreadable package or a bad config file. `dynamic-code` warnings leave it at 0 unless
-`--fail-on-dynamic-code` is given. In `--format json` they are in a `warnings` array next to
+`--fail-on-dynamic-code` is given; `missing-file` and `case-mismatch` warnings always do. In `--format json` they are in a `warnings` array next to
 `findings`; in `github` and `sarif` they have the level `warning` (`error` with the flag).
 
 ### Config file
@@ -242,11 +266,14 @@ The plugin does not read the config file; pass `allow` and `exclude` to it direc
 ## API
 
 ```js
-import { scanPath, findRemoteCode, stripRemoteCode, checkManifest } from 'mv3-remote-code-check';
+import { scanPath, findRemoteCode, stripRemoteCode, checkManifest, checkManifestFiles } from 'mv3-remote-code-check';
 
 const { files, findings, warnings } = scanPath('dist'); // or a .zip / .crx
 // findings: [{ file, line, column, match, rule, package?, hint? }]
-// warnings: the same shape, rule 'dynamic-code'
+// warnings: the same shape, rule 'dynamic-code', 'missing-file' or 'case-mismatch'
+
+// only the manifest's file references, given every file name of the package
+checkManifestFiles(manifestText, 'manifest.json', names); // [{ match, rule, detail, line?, column? }]
 ```
 
 ## Limits
