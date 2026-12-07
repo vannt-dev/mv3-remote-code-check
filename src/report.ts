@@ -7,6 +7,8 @@ const RULE_TEXT: Record<Finding['rule'], string> = {
   'script-tag-built': 'script tag whose address is built at run time',
   'manifest-csp': 'content security policy allows outside scripts',
   'dynamic-code': 'dynamic code evaluation',
+  'missing-file': 'file the manifest names is missing',
+  'case-mismatch': 'file the manifest names differs in case',
 };
 
 /** How a dynamic-code warning is reported: a warning, or an error with --fail-on-dynamic-code. */
@@ -14,6 +16,12 @@ export type DynamicLevel = 'warning' | 'error';
 
 const DYNAMIC_TEXT = 'dynamic code, which the MV3 content security policy blocks in extension pages';
 const DYNAMIC_TITLE = 'Dynamic code: eval, new Function or a string timer, blocked by the MV3 CSP';
+const FILES_TEXT = 'files the manifest names that are missing from the package, or differ in case';
+
+/** A file the manifest names: always a warning, whatever --fail-on-dynamic-code says. */
+const isFileRule = (f: Finding) => f.rule === 'missing-file' || f.rule === 'case-mismatch';
+/** The warnings split into dynamic code and files the manifest names. */
+const split = (warnings: Finding[]) => [warnings.filter((f) => !isFileRule(f)), warnings.filter(isFileRule)] as const;
 
 const where = (f: Finding) => `${f.file}${f.line ? `:${f.line}:${f.column}` : ''}`;
 const shorten = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -36,13 +44,16 @@ export function formatText(target: string, { files, findings, warnings }: ScanRe
       .map(
         (f) =>
           `  ${where(f)}  ${shorten(f.match)}  (${RULE_TEXT[f.rule]})\n` +
-          `${f.package ? `      ${origin(f)}\n` : ''}${f.hint ? `      fix: ${fix(f)}\n` : ''}`
+          `${f.package ? `      ${origin(f)}\n` : ''}${f.hint ? `      fix: ${fix(f)}\n` : ''}` +
+          `${isFileRule(f) && f.detail ? `      ${f.detail}\n` : ''}`
       )
       .join('');
   let text = findings.length
     ? `${target}: ${findings.length} reference(s) to remotely hosted code, which Manifest V3 forbids\n${list(findings)}`
     : `${target}: no remotely hosted code in ${files} files\n`;
-  if (warnings.length) text += `${target}: ${warnings.length} ${level}(s): ${DYNAMIC_TEXT}\n${list(warnings)}`;
+  const [dynamic, named] = split(warnings);
+  if (dynamic.length) text += `${target}: ${dynamic.length} ${level}(s): ${DYNAMIC_TEXT}\n${list(dynamic)}`;
+  if (named.length) text += `${target}: ${named.length} warning(s): ${FILES_TEXT}\n${list(named)}`;
   return text;
 }
 
@@ -68,9 +79,15 @@ export function formatGithub(target: string, result: ScanResult, fileRoot: strin
     const place = fileRoot === null ? `${target}!/${where(f)}: ` : '';
     const from = f.package ? ` (${origin(f, false)})` : '';
     const hint = f.hint ? `. Fix: ${fix(f)}` : '';
-    return `::${command} ${props.join(',')}::${escapeData(`${place}${shorten(f.match, 300)}${from}${hint}`)}`;
+    const what = isFileRule(f) && f.detail ? f.detail : shorten(f.match, 300);
+    return `::${command} ${props.join(',')}::${escapeData(`${place}${what}${from}${hint}`)}`;
   };
-  const out = [...result.findings.map(annotate('error')), ...result.warnings.map(annotate(level, DYNAMIC_TITLE))];
+  const [dynamic, named] = split(result.warnings);
+  const out = [
+    ...result.findings.map(annotate('error')),
+    ...dynamic.map(annotate(level, DYNAMIC_TITLE)),
+    ...named.map((f) => annotate('warning', `Manifest: ${RULE_TEXT[f.rule]}`)(f)),
+  ];
   out.push(formatText(target, result, level).trimEnd());
   return `${out.join('\n')}\n`;
 }
@@ -86,25 +103,37 @@ export function formatSarif(
   level: DynamicLevel = 'warning'
 ): string {
   const rules = Object.entries(RULE_TEXT).map(([id, text]) =>
-    id === 'dynamic-code'
+    id === 'missing-file' || id === 'case-mismatch'
       ? {
           id,
           name: id,
-          shortDescription: { text: `Dynamic code: ${text}` },
+          shortDescription: { text: `Manifest: ${text}` },
           fullDescription: {
             text:
-              'The Manifest V3 content security policy of extension pages blocks eval, new Function and a ' +
-              'string given to setTimeout or setInterval; such code throws when it runs.',
+              'The manifest names a file that the package does not hold under that exact name. Chrome reads ' +
+              'names case-sensitively on Linux and ChromeOS; a missing file stops the extension or the page from loading.',
           },
           defaultConfiguration: { level: 'warning' },
         }
-      : {
-          id,
-          name: id,
-          shortDescription: { text: `Remote code: ${text}` },
-          fullDescription: { text: `Manifest V3 forbids remotely hosted code; the Chrome Web Store rejects a package with a ${text}.` },
-          defaultConfiguration: { level: 'error' },
-        }
+      : id === 'dynamic-code'
+        ? {
+            id,
+            name: id,
+            shortDescription: { text: `Dynamic code: ${text}` },
+            fullDescription: {
+              text:
+                'The Manifest V3 content security policy of extension pages blocks eval, new Function and a ' +
+                'string given to setTimeout or setInterval; such code throws when it runs.',
+            },
+            defaultConfiguration: { level: 'warning' },
+          }
+        : {
+            id,
+            name: id,
+            shortDescription: { text: `Remote code: ${text}` },
+            fullDescription: { text: `Manifest V3 forbids remotely hosted code; the Chrome Web Store rejects a package with a ${text}.` },
+            defaultConfiguration: { level: 'error' },
+          }
   );
   const results = scans.flatMap(({ target, result, root, isDir }) =>
     [...result.findings, ...result.warnings].map((f) => {
@@ -112,9 +141,9 @@ export function formatSarif(
       const place = isDir ? '' : `${where(f)} in ${target}: `;
       return {
         ruleId: f.rule,
-        level: f.rule === 'dynamic-code' ? level : 'error',
+        level: isFileRule(f) ? 'warning' : f.rule === 'dynamic-code' ? level : 'error',
         message: {
-          text: `${place}${shorten(f.match, 300)} (${RULE_TEXT[f.rule]}${f.package ? `; ${origin(f)}` : ''})${f.hint ? `. Fix: ${fix(f)}` : ''}`,
+          text: `${place}${isFileRule(f) && f.detail ? f.detail : shorten(f.match, 300)} (${RULE_TEXT[f.rule]}${f.package ? `; ${origin(f)}` : ''})${f.hint ? `. Fix: ${fix(f)}` : ''}`,
         },
         locations: [
           {
@@ -177,7 +206,9 @@ export function formatMarkdown(target: string, { files, findings, warnings }: Sc
     ? `### Remote code check\n\n\`${target}\`: **${findings.length}** reference(s) to remotely hosted code, ` +
       `which Manifest V3 forbids.\n\n${table(findings)}`
     : `### Remote code check\n\n\`${target}\`: no remotely hosted code in ${files} files.\n`;
-  if (warnings.length) text += `\n\`${target}\`: **${warnings.length}** ${level}(s): ${DYNAMIC_TEXT}.\n\n${table(warnings)}`;
+  const [dynamic, named] = split(warnings);
+  if (dynamic.length) text += `\n\`${target}\`: **${dynamic.length}** ${level}(s): ${DYNAMIC_TEXT}.\n\n${table(dynamic)}`;
+  if (named.length) text += `\n\`${target}\`: **${named.length}** warning(s): ${FILES_TEXT}.\n\n${table(named)}`;
   return text;
 }
 

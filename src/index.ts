@@ -9,6 +9,7 @@ export {
 } from './patterns.ts';
 export { locateDynamicCode } from './dynamic.ts';
 export { checkManifest, type ManifestFinding } from './manifest.ts';
+export { checkManifestFiles, type FileFinding, type FileRule } from './files.ts';
 export { scanPath, scanFiles, findRemoteCodeInDir, type Finding, type ScanOptions, type ScanResult } from './scan.ts';
 export { zipEntries, type PackageFile } from './zip.ts';
 export { type NpmPackage } from './origin.ts';

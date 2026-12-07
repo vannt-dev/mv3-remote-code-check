@@ -12,8 +12,9 @@ reference to remotely hosted code (script addresses on other hosts, script tags 
 a content security policy that allows them). Exits 1 when it finds any.
 
 It also warns about dynamic code in scripts (eval, new Function, a string given to setTimeout or
-setInterval), which the MV3 content security policy blocks. A warning does not change the exit
-code unless --fail-on-dynamic-code is given.
+setInterval), which the MV3 content security policy blocks, and about files the manifest names
+that are missing from the package or differ in case. A warning does not change the exit code;
+--fail-on-dynamic-code makes dynamic code an error.
 
 options:
   --format <f>     text (default), json, github (workflow annotations) or sarif (code scanning)
@@ -138,7 +139,9 @@ export function main(argv: string[], io: Io = {}): number {
   if (unreadable) return 2;
 
   const level = strict ? 'error' : 'warning';
-  const failed = scans.some(({ result }) => result.findings.length > 0 || (strict && result.warnings.length > 0));
+  const failed = scans.some(
+    ({ result }) => result.findings.length > 0 || (strict && result.warnings.some((w) => w.rule === 'dynamic-code'))
+  );
   if (format === 'json') out(formatJson(scans));
   if (format === 'sarif') {
     const placed = scans.map((scan) => ({
