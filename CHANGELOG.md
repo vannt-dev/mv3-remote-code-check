@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.7.0...v0.8.0) (2026-12-07)
+
+
+### Features
+
+* warn about files the manifest names that are missing or differ in case ([#36](https://github.com/vannt-dev/mv3-remote-code-check/issues/36)) ([ae27176](https://github.com/vannt-dev/mv3-remote-code-check/commit/ae27176c111d29f0567f9c922a7376e9364a589f))
+
 ## [0.7.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.6.0...v0.7.0) (2026-11-24)
 
 
