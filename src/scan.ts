@@ -6,7 +6,7 @@ import { locateDynamicCode } from './dynamic.ts';
 import { zipEntries, type PackageFile } from './zip.ts';
 import { OriginFinder, type NpmPackage } from './origin.ts';
 import { hintFor, type SdkHint } from './known-sdks.ts';
-import { checkManifestFiles, type FileRule } from './files.ts';
+import { checkBackslashNames, checkManifestFiles, forwardSlashes, type FileRule } from './files.ts';
 
 /** Files the review reads as code or as markup that can load code. */
 export const SCANNED = /\.(?:m?js|cjs|html?|css|json|svg|xhtml)$/i;
@@ -44,7 +44,7 @@ export interface ScanResult {
   /**
    * Dynamic code (rule `dynamic-code`), blocked by the MV3 content security policy at run time, and
    * files the manifest names that the package lacks (`missing-file`) or has in another case
-   * (`case-mismatch`).
+   * (`case-mismatch`), and one `backslash-path` warning when file names split folders with `\`.
    */
   warnings: Finding[];
 }
@@ -59,6 +59,8 @@ export function scanPath(target: string, options: ScanOptions = {}): ScanResult 
 /** The same over files already in memory. */
 export function scanFiles(files: readonly PackageFile[], { allow = [], exclude = [] }: ScanOptions = {}): ScanResult {
   const excluded = exclude.map(globToRegExp);
+  // globs are written with '/', which a name with backslashes (a\b) matches as a/b
+  const isExcluded = (name: string) => excluded.some((re) => re.test(forwardSlashes(name)));
   const allowed = (match: string) => allow.some((text) => match.includes(text));
   const manifestName = shallowestManifest(files.map((f) => f.name));
   const findings: Finding[] = [];
@@ -66,7 +68,7 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
   const origins = new OriginFinder(files);
   let count = 0;
   for (const file of files) {
-    if (!SCANNED.test(file.name) || excluded.some((re) => re.test(file.name))) continue;
+    if (!SCANNED.test(file.name) || isExcluded(file.name)) continue;
     count++;
     const text = file.read().toString('utf8');
     let originOf: ReturnType<OriginFinder['forFile']> | undefined;
@@ -87,9 +89,11 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
       }
     }
   }
+  const backslashes = checkBackslashNames(files.map((f) => f.name).filter((name) => !isExcluded(name) && !allowed(name)));
+  if (backslashes) warnings.push({ file: backslashes.match, ...backslashes });
   // every file counts as present, an excluded one too; only the manifest's own exclusion skips this
   const manifest = files.find((f) => f.name === manifestName);
-  if (manifest && manifestName && !excluded.some((re) => re.test(manifestName))) {
+  if (manifest && manifestName && !isExcluded(manifestName)) {
     const names = files.map((f) => f.name);
     for (const { line, column, ...finding } of checkManifestFiles(manifest.read().toString('utf8'), manifestName, names)) {
       if (!allowed(finding.match)) warnings.push({ file: manifestName, ...(line ? { line, column } : {}), ...finding });

@@ -35,7 +35,8 @@ export function zipEntries(zip: Buffer): PackageFile[] {
     const localOffset = zip.readUInt32LE(at + 42);
     const name = zip.toString(flags & 0x800 ? 'utf8' : 'latin1', at + 46, at + 46 + nameLength);
     at += 46 + nameLength + extraLength + commentLength;
-    if (name.endsWith('/')) continue;
+    // a folder; Compress-Archive in Windows PowerShell 5.1 ends one with a backslash
+    if (name.endsWith('/') || name.endsWith('\\')) continue;
     if (flags & 0x1) throw new Error(`Encrypted ZIP entry: ${name}`);
     entries.push({
       name,
