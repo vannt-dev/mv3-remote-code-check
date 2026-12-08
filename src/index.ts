@@ -8,6 +8,7 @@ export {
   type StripOptions,
 } from './patterns.ts';
 export { locateDynamicCode } from './dynamic.ts';
+export { detectObfuscation, type ObfuscationRule, type ObfuscationSign } from './obfuscation.ts';
 export { checkManifest, type ManifestFinding } from './manifest.ts';
 export { checkManifestFiles, type FileFinding, type FileRule } from './files.ts';
 export { scanPath, scanFiles, findRemoteCodeInDir, type Finding, type ScanOptions, type ScanResult } from './scan.ts';
