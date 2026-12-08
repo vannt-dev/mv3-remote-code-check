@@ -13,7 +13,8 @@ a content security policy that allows them). Exits 1 when it finds any.
 
 It also warns about dynamic code in scripts (eval, new Function, a string given to setTimeout or
 setInterval), which the MV3 content security policy blocks, and about files the manifest names
-that are missing from the package or differ in case. A warning does not change the exit code;
+that are missing from the package or differ in case, and about file names with backslashes (a
+.zip made by Compress-Archive in Windows PowerShell 5.1). A warning does not change the exit code;
 --fail-on-dynamic-code makes dynamic code an error.
 
 options:

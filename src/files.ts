@@ -6,13 +6,13 @@
 import path from 'node:path';
 
 /** The kind of a file warning. */
-export type FileRule = 'missing-file' | 'case-mismatch';
+export type FileRule = 'missing-file' | 'case-mismatch' | 'backslash-path';
 
 /** A file the manifest names that the package lacks, or has under another case. */
 export interface FileFinding {
   /** The path as the manifest writes it. */
   match: string;
-  rule: FileRule;
+  rule: Exclude<FileRule, 'backslash-path'>;
   detail: string;
   /** Where the path stands in manifest.json, 1-based, when it can be found there. */
   line?: number;
@@ -116,8 +116,10 @@ export function checkManifestFiles(text: string, manifestName: string, names: re
   }
   if (!manifest) return [];
   const base = path.posix.dirname(manifestName) === '.' ? '' : path.posix.dirname(manifestName);
-  const present = new Set(names);
-  const byLowerCase = new Map(names.map((name) => [name.toLowerCase(), name]));
+  // a ZIP entry `icons\a.png` (Compress-Archive) stands for icons/a.png; checkBackslashNames warns
+  const slashed = names.map(forwardSlashes);
+  const present = new Set(slashed);
+  const byLowerCase = new Map(slashed.map((name) => [name.toLowerCase(), name]));
   const seen = new Set<string>();
   const found: FileFinding[] = [];
   for (const { key, value } of references(manifest)) {
@@ -138,4 +140,30 @@ export function checkManifestFiles(text: string, manifestName: string, names: re
     });
   }
   return found;
+}
+
+/** `a\b` as `a/b`. */
+export const forwardSlashes = (name: string) => name.replaceAll('\\', '/');
+
+/** How many names with backslashes the warning lists before it stops. */
+const LISTED = 3;
+
+/**
+ * One warning for the names of a package that split folders with backslashes (`icons\a.png`):
+ * the ZIP format allows only `/`, and Compress-Archive in Windows PowerShell 5.1 writes `\`.
+ * Undefined when no name has one.
+ */
+export function checkBackslashNames(names: readonly string[]): { match: string; rule: 'backslash-path'; detail: string } | undefined {
+  const bad = names.filter((name) => name.includes('\\'));
+  const [first] = bad;
+  if (first === undefined) return undefined;
+  const listed = bad.slice(0, LISTED).join(', ') + (bad.length > LISTED ? ', …' : '');
+  return {
+    match: first,
+    rule: 'backslash-path',
+    detail:
+      `${bad.length} file ${bad.length === 1 ? 'name uses' : 'names use'} backslashes as folder separators (${listed}), ` +
+      'which the ZIP format does not allow: Chrome may not find these files. Zip with forward slashes, ' +
+      'e.g. Windows tar.exe -a -c -f or 7-Zip; Compress-Archive in Windows PowerShell 5.1 writes backslashes',
+  };
 }

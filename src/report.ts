@@ -9,6 +9,7 @@ const RULE_TEXT: Record<Finding['rule'], string> = {
   'dynamic-code': 'dynamic code evaluation',
   'missing-file': 'file the manifest names is missing',
   'case-mismatch': 'file the manifest names differs in case',
+  'backslash-path': 'file name with backslashes',
 };
 
 /** How a dynamic-code warning is reported: a warning, or an error with --fail-on-dynamic-code. */
@@ -16,12 +17,35 @@ export type DynamicLevel = 'warning' | 'error';
 
 const DYNAMIC_TEXT = 'dynamic code, which the MV3 content security policy blocks in extension pages';
 const DYNAMIC_TITLE = 'Dynamic code: eval, new Function or a string timer, blocked by the MV3 CSP';
-const FILES_TEXT = 'files the manifest names that are missing from the package, or differ in case';
 
-/** A file the manifest names: always a warning, whatever --fail-on-dynamic-code says. */
-const isFileRule = (f: Finding) => f.rule === 'missing-file' || f.rule === 'case-mismatch';
-/** The warnings split into dynamic code and files the manifest names. */
-const split = (warnings: Finding[]) => [warnings.filter((f) => !isFileRule(f)), warnings.filter(isFileRule)] as const;
+/**
+ * Warnings that stay warnings whatever --fail-on-dynamic-code says, in groups: the heading of each
+ * group, the prefix of its annotation titles and the full description of its SARIF rules.
+ */
+const GROUPS: { rules: Finding['rule'][]; text: string; prefix: string; description: string }[] = [
+  {
+    rules: ['missing-file', 'case-mismatch'],
+    text: 'files the manifest names that are missing from the package, or differ in case',
+    prefix: 'Manifest',
+    description:
+      'The manifest names a file that the package does not hold under that exact name. Chrome reads ' +
+      'names case-sensitively on Linux and ChromeOS; a missing file stops the extension or the page from loading.',
+  },
+  {
+    rules: ['backslash-path'],
+    text: 'file names with backslashes, which the ZIP format does not allow',
+    prefix: 'Package',
+    description:
+      'File names in the package split folders with backslashes (icons\\a.png), which the ZIP format does not ' +
+      'allow; Chrome may not find these files. Compress-Archive in Windows PowerShell 5.1 writes such names.',
+  },
+];
+const groupOf = (rule: Finding['rule']) => GROUPS.find((g) => g.rules.includes(rule));
+/** A warning of one of the GROUPS, whose detail says more than its match. */
+const isPlainWarning = (f: Finding) => groupOf(f.rule) !== undefined;
+/** The warnings split into dynamic code, then one list per group. */
+const split = (warnings: Finding[]) =>
+  [warnings.filter((f) => !isPlainWarning(f)), ...GROUPS.map((g) => warnings.filter((f) => g.rules.includes(f.rule)))] as const;
 
 const where = (f: Finding) => `${f.file}${f.line ? `:${f.line}:${f.column}` : ''}`;
 const shorten = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -45,15 +69,17 @@ export function formatText(target: string, { files, findings, warnings }: ScanRe
         (f) =>
           `  ${where(f)}  ${shorten(f.match)}  (${RULE_TEXT[f.rule]})\n` +
           `${f.package ? `      ${origin(f)}\n` : ''}${f.hint ? `      fix: ${fix(f)}\n` : ''}` +
-          `${isFileRule(f) && f.detail ? `      ${f.detail}\n` : ''}`
+          `${isPlainWarning(f) && f.detail ? `      ${f.detail}\n` : ''}`
       )
       .join('');
   let text = findings.length
     ? `${target}: ${findings.length} reference(s) to remotely hosted code, which Manifest V3 forbids\n${list(findings)}`
     : `${target}: no remotely hosted code in ${files} files\n`;
-  const [dynamic, named] = split(warnings);
+  const [dynamic, ...groups] = split(warnings);
   if (dynamic.length) text += `${target}: ${dynamic.length} ${level}(s): ${DYNAMIC_TEXT}\n${list(dynamic)}`;
-  if (named.length) text += `${target}: ${named.length} warning(s): ${FILES_TEXT}\n${list(named)}`;
+  groups.forEach((items, i) => {
+    if (items.length) text += `${target}: ${items.length} warning(s): ${GROUPS[i]?.text}\n${list(items)}`;
+  });
   return text;
 }
 
@@ -79,14 +105,14 @@ export function formatGithub(target: string, result: ScanResult, fileRoot: strin
     const place = fileRoot === null ? `${target}!/${where(f)}: ` : '';
     const from = f.package ? ` (${origin(f, false)})` : '';
     const hint = f.hint ? `. Fix: ${fix(f)}` : '';
-    const what = isFileRule(f) && f.detail ? f.detail : shorten(f.match, 300);
+    const what = isPlainWarning(f) && f.detail ? f.detail : shorten(f.match, 300);
     return `::${command} ${props.join(',')}::${escapeData(`${place}${what}${from}${hint}`)}`;
   };
-  const [dynamic, named] = split(result.warnings);
+  const [dynamic, ...groups] = split(result.warnings);
   const out = [
     ...result.findings.map(annotate('error')),
     ...dynamic.map(annotate(level, DYNAMIC_TITLE)),
-    ...named.map((f) => annotate('warning', `Manifest: ${RULE_TEXT[f.rule]}`)(f)),
+    ...groups.flat().map((f) => annotate('warning', `${groupOf(f.rule)?.prefix}: ${RULE_TEXT[f.rule]}`)(f)),
   ];
   out.push(formatText(target, result, level).trimEnd());
   return `${out.join('\n')}\n`;
@@ -102,17 +128,14 @@ export function formatSarif(
   version: string,
   level: DynamicLevel = 'warning'
 ): string {
-  const rules = Object.entries(RULE_TEXT).map(([id, text]) =>
-    id === 'missing-file' || id === 'case-mismatch'
+  const rules = Object.entries(RULE_TEXT).map(([id, text]) => {
+    const group = groupOf(id as Finding['rule']);
+    return group
       ? {
           id,
           name: id,
-          shortDescription: { text: `Manifest: ${text}` },
-          fullDescription: {
-            text:
-              'The manifest names a file that the package does not hold under that exact name. Chrome reads ' +
-              'names case-sensitively on Linux and ChromeOS; a missing file stops the extension or the page from loading.',
-          },
+          shortDescription: { text: `${group.prefix}: ${text}` },
+          fullDescription: { text: group.description },
           defaultConfiguration: { level: 'warning' },
         }
       : id === 'dynamic-code'
@@ -133,17 +156,17 @@ export function formatSarif(
             shortDescription: { text: `Remote code: ${text}` },
             fullDescription: { text: `Manifest V3 forbids remotely hosted code; the Chrome Web Store rejects a package with a ${text}.` },
             defaultConfiguration: { level: 'error' },
-          }
-  );
+          };
+  });
   const results = scans.flatMap(({ target, result, root, isDir }) =>
     [...result.findings, ...result.warnings].map((f) => {
       const uri = isDir ? joinPath(root, f.file) : joinPath(root, '').replace(/\/$/, '');
       const place = isDir ? '' : `${where(f)} in ${target}: `;
       return {
         ruleId: f.rule,
-        level: isFileRule(f) ? 'warning' : f.rule === 'dynamic-code' ? level : 'error',
+        level: isPlainWarning(f) ? 'warning' : f.rule === 'dynamic-code' ? level : 'error',
         message: {
-          text: `${place}${isFileRule(f) && f.detail ? f.detail : shorten(f.match, 300)} (${RULE_TEXT[f.rule]}${f.package ? `; ${origin(f)}` : ''})${f.hint ? `. Fix: ${fix(f)}` : ''}`,
+          text: `${place}${isPlainWarning(f) && f.detail ? f.detail : shorten(f.match, 300)} (${RULE_TEXT[f.rule]}${f.package ? `; ${origin(f)}` : ''})${f.hint ? `. Fix: ${fix(f)}` : ''}`,
         },
         locations: [
           {
@@ -198,6 +221,7 @@ export function formatMarkdown(target: string, { files, findings, warnings }: Sc
       .map(
         (f) =>
           `| \`${where(f)}\` | ${RULE_TEXT[f.rule]}${f.package ? `, ${origin(f, false)}` : ''}` +
+          `${isPlainWarning(f) && f.detail ? `<br>${f.detail.replaceAll('|', '\\|')}` : ''}` +
           `${f.hint ? `<br>**Fix (${f.hint.sdk}):** ${f.hint.text.replaceAll('|', '\\|')} [Docs](${f.hint.url})` : ''} ` +
           `| \`${shorten(f.match, 120).replaceAll('|', '\\|')}\` |\n`
       )
@@ -206,9 +230,11 @@ export function formatMarkdown(target: string, { files, findings, warnings }: Sc
     ? `### Remote code check\n\n\`${target}\`: **${findings.length}** reference(s) to remotely hosted code, ` +
       `which Manifest V3 forbids.\n\n${table(findings)}`
     : `### Remote code check\n\n\`${target}\`: no remotely hosted code in ${files} files.\n`;
-  const [dynamic, named] = split(warnings);
+  const [dynamic, ...groups] = split(warnings);
   if (dynamic.length) text += `\n\`${target}\`: **${dynamic.length}** ${level}(s): ${DYNAMIC_TEXT}.\n\n${table(dynamic)}`;
-  if (named.length) text += `\n\`${target}\`: **${named.length}** warning(s): ${FILES_TEXT}.\n\n${table(named)}`;
+  groups.forEach((items, i) => {
+    if (items.length) text += `\n\`${target}\`: **${items.length}** warning(s): ${GROUPS[i]?.text}.\n\n${table(items)}`;
+  });
   return text;
 }
 

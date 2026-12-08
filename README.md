@@ -77,6 +77,20 @@ level `warning`, the `warnings` array in JSON) and never a change to the exit co
 file missing, it only stops the file from being read. The Vite plugin does not fail the build on
 them.
 
+### Warning: file names with backslashes
+
+| Rule             | Example                                                                       |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `backslash-path` | a `.zip` entry named `icons\icon-16x16.png` instead of `icons/icon-16x16.png` |
+
+The ZIP format splits folders with `/` only. `Compress-Archive` in Windows PowerShell 5.1 writes `\`
+instead, and Chrome may then not find those files. One warning per package gives the count, the first
+few names and the fix: zip with forward slashes, e.g. with Windows
+`tar.exe -a -c -f ext.zip manifest.json icons js` run in the build folder, or with 7-Zip. The manifest
+check reads such a name as if it had `/`, so it does not also report the files as missing. Like the
+other warnings it never changes the exit code; `--allow <text>` leaves out the names that contain the
+text, and `--exclude` globs (written with `/`) match these names too.
+
 ### Which npm package it came from
 
 A finding in a bundle such as `dist/vendor.js` names the npm package it came from when it can, so
@@ -165,7 +179,7 @@ before anything is printed: if one cannot be read, the command exits 2 with the 
 
 The exit code is 0 when the package is clean, 1 when remotely hosted code was found, and 2 on a usage
 error, an unreadable package or a bad config file. `dynamic-code` warnings leave it at 0 unless
-`--fail-on-dynamic-code` is given; `missing-file` and `case-mismatch` warnings always do. In `--format json` they are in a `warnings` array next to
+`--fail-on-dynamic-code` is given; `missing-file`, `case-mismatch` and `backslash-path` warnings always do. In `--format json` they are in a `warnings` array next to
 `findings`; in `github` and `sarif` they have the level `warning` (`error` with the flag).
 
 ### Config file
@@ -270,7 +284,7 @@ import { scanPath, findRemoteCode, stripRemoteCode, checkManifest, checkManifest
 
 const { files, findings, warnings } = scanPath('dist'); // or a .zip / .crx
 // findings: [{ file, line, column, match, rule, package?, hint? }]
-// warnings: the same shape, rule 'dynamic-code', 'missing-file' or 'case-mismatch'
+// warnings: the same shape, rule 'dynamic-code', 'missing-file', 'case-mismatch' or 'backslash-path'
 
 // only the manifest's file references, given every file name of the package
 checkManifestFiles(manifestText, 'manifest.json', names); // [{ match, rule, detail, line?, column? }]
