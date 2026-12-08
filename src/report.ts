@@ -10,6 +10,7 @@ const RULE_TEXT: Record<Finding['rule'], string> = {
   'missing-file': 'file the manifest names is missing',
   'case-mismatch': 'file the manifest names differs in case',
   'backslash-path': 'file name with backslashes',
+  'obfuscated-code': 'obfuscated code',
 };
 
 /** How a dynamic-code warning is reported: a warning, or an error with --fail-on-dynamic-code. */
@@ -38,6 +39,15 @@ const GROUPS: { rules: Finding['rule'][]; text: string; prefix: string; descript
     description:
       'File names in the package split folders with backslashes (icons\\a.png), which the ZIP format does not ' +
       'allow; Chrome may not find these files. Compress-Archive in Windows PowerShell 5.1 writes such names.',
+  },
+  {
+    rules: ['obfuscated-code'],
+    text: 'scripts that look obfuscated, which the Chrome Web Store rejects (minified code is fine)',
+    prefix: 'Obfuscation',
+    description:
+      'The script carries signs of an obfuscator such as javascript-obfuscator (_0x names, a rotated string ' +
+      'array, escaped letters, debugger traps, self-defending code). The Chrome Web Store rejects obfuscated ' +
+      'code; minified code is allowed.',
   },
 ];
 const groupOf = (rule: Finding['rule']) => GROUPS.find((g) => g.rules.includes(rule));

@@ -91,6 +91,32 @@ check reads such a name as if it had `/`, so it does not also report the files a
 other warnings it never changes the exit code; `--allow <text>` leaves out the names that contain the
 text, and `--exclude` globs (written with `/`) match these names too.
 
+### Warning: obfuscated code
+
+| Rule              | Example                                                                           |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `obfuscated-code` | `function _0x4de8(_0x2237,_0xc179){…}`, `while(!![]){try{…['push'](a['shift']())` |
+
+The Chrome Web Store rejects obfuscated code (the "Red Titanium" rejection) and allows minified code.
+A `.js`, `.mjs` or `.cjs` file is reported once when it carries one of these signs of an obfuscator
+such as javascript-obfuscator:
+
+- ten or more names like `_0x5da8dd`;
+- an array of strings rotated at load time (`while(!![]){try{…['push'](a['shift']())`);
+- a `debugger` trap built at run time (`'debu'+'gger'`), or self-defending code that reads its own
+  source;
+- letters and digits escaped in strings (`'\x73\x65\x74'` for `'set'`), at least 50 and one in every
+  1000 characters;
+
+or both of these: most numbers written in hex (`0x1`, `0xe`) and ten or more plain characters escaped
+in strings (`\x20` for a space). Minifiers (terser, esbuild, swc, uglify) leave none of these signs:
+about 25 000 files of npm packages (bundles, minified builds and sources) give no warning.
+
+The warning names the file, where the first sign stands and every sign found. Like the other warnings
+it never changes the exit code, also with `--fail-on-dynamic-code`. `--exclude <glob>` skips a file;
+`--allow <text>` leaves out a file whose first sign contains the text (`--allow _0x`). It does not read
+scripts inline in HTML, and an obfuscator that leaves other signs can pass unseen.
+
 ### Which npm package it came from
 
 A finding in a bundle such as `dist/vendor.js` names the npm package it came from when it can, so
@@ -179,7 +205,7 @@ before anything is printed: if one cannot be read, the command exits 2 with the 
 
 The exit code is 0 when the package is clean, 1 when remotely hosted code was found, and 2 on a usage
 error, an unreadable package or a bad config file. `dynamic-code` warnings leave it at 0 unless
-`--fail-on-dynamic-code` is given; `missing-file`, `case-mismatch` and `backslash-path` warnings always do. In `--format json` they are in a `warnings` array next to
+`--fail-on-dynamic-code` is given; `missing-file`, `case-mismatch`, `backslash-path` and `obfuscated-code` warnings always do. In `--format json` they are in a `warnings` array next to
 `findings`; in `github` and `sarif` they have the level `warning` (`error` with the flag).
 
 ### Config file
@@ -280,14 +306,18 @@ The plugin does not read the config file; pass `allow` and `exclude` to it direc
 ## API
 
 ```js
-import { scanPath, findRemoteCode, stripRemoteCode, checkManifest, checkManifestFiles } from 'mv3-remote-code-check';
+import { scanPath, findRemoteCode, stripRemoteCode, checkManifest, checkManifestFiles, detectObfuscation } from 'mv3-remote-code-check';
 
 const { files, findings, warnings } = scanPath('dist'); // or a .zip / .crx
 // findings: [{ file, line, column, match, rule, package?, hint? }]
-// warnings: the same shape, rule 'dynamic-code', 'missing-file', 'case-mismatch' or 'backslash-path'
+// warnings: the same shape, rule 'dynamic-code', 'missing-file', 'case-mismatch', 'backslash-path'
+// or 'obfuscated-code'
 
 // only the manifest's file references, given every file name of the package
 checkManifestFiles(manifestText, 'manifest.json', names); // [{ match, rule, detail, line?, column? }]
+
+// the signs of obfuscation in one script, or undefined
+detectObfuscation(scriptText); // { match, index, line, column, reasons: ['63 names like _0x5da8dd', …] }
 ```
 
 ## Limits

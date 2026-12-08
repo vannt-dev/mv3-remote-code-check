@@ -3,6 +3,7 @@ import path from 'node:path';
 import { locateRemoteCode, type Located, type Rule } from './patterns.ts';
 import { checkManifest } from './manifest.ts';
 import { locateDynamicCode } from './dynamic.ts';
+import { detectObfuscation, type ObfuscationRule } from './obfuscation.ts';
 import { zipEntries, type PackageFile } from './zip.ts';
 import { OriginFinder, type NpmPackage } from './origin.ts';
 import { hintFor, type SdkHint } from './known-sdks.ts';
@@ -14,6 +15,8 @@ export const SCANNED = /\.(?:m?js|cjs|html?|css|json|svg|xhtml)$/i;
 /** Files also read for dynamic code (eval and the like). */
 export const SCRIPTS = /\.(?:m?js|cjs)$/i;
 
+const OBFUSCATION_POLICY = 'The Chrome Web Store rejects obfuscated code; minified code is fine';
+
 /** One reference to remotely hosted code in a package, or one warning. */
 export interface Finding {
   /** '/'-separated path inside the package. */
@@ -21,7 +24,7 @@ export interface Finding {
   line?: number;
   column?: number;
   match: string;
-  rule: Rule | FileRule;
+  rule: Rule | FileRule | ObfuscationRule;
   detail?: string;
   /** The npm package the finding came from, when a source map or a bundler comment says so. */
   package?: NpmPackage;
@@ -44,7 +47,8 @@ export interface ScanResult {
   /**
    * Dynamic code (rule `dynamic-code`), blocked by the MV3 content security policy at run time, and
    * files the manifest names that the package lacks (`missing-file`) or has in another case
-   * (`case-mismatch`), and one `backslash-path` warning when file names split folders with `\`.
+   * (`case-mismatch`), one `backslash-path` warning when file names split folders with `\`, and
+   * scripts that look obfuscated rather than minified (`obfuscated-code`).
    */
   warnings: Finding[];
 }
@@ -82,6 +86,18 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
     for (const located of locateRemoteCode(text)) take(findings, located);
     if (SCRIPTS.test(file.name)) {
       for (const located of locateDynamicCode(text)) take(warnings, located);
+      const sign = detectObfuscation(text);
+      if (sign && !allowed(sign.match)) {
+        const { match, line, column, reasons } = sign;
+        warnings.push({
+          file: file.name,
+          line,
+          column,
+          match,
+          rule: 'obfuscated-code',
+          detail: `looks obfuscated, not minified: ${reasons.join('; ')}. ${OBFUSCATION_POLICY}`,
+        });
+      }
     }
     if (file.name === manifestName) {
       for (const finding of checkManifest(text)) {
