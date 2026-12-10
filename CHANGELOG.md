@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.8.0...v0.9.0) (2026-12-10)
+
+
+### Features
+
+* warn about scripts that look obfuscated ([#39](https://github.com/vannt-dev/mv3-remote-code-check/issues/39)) ([6e46fd0](https://github.com/vannt-dev/mv3-remote-code-check/commit/6e46fd080cc4d59e8fd9a7a1d464083934070467))
+* warn about zip file names with backslashes ([#38](https://github.com/vannt-dev/mv3-remote-code-check/issues/38)) ([5c4aeec](https://github.com/vannt-dev/mv3-remote-code-check/commit/5c4aeec226e48411e55a48b9add323d7debebae5))
+
 ## [0.8.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.7.0...v0.8.0) (2026-12-07)
 
 
