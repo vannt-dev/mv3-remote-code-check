@@ -105,6 +105,7 @@ such as javascript-obfuscator:
 - an array of strings rotated at load time (`while(!![]){try{…['push'](a['shift']())`);
 - a `debugger` trap built at run time (`'debu'+'gger'`), or self-defending code that reads its own
   source;
+- code packed by Dean Edwards' packer (`eval(function(p,a,c,k,e,r){…`, also `e,d`);
 - letters and digits escaped in strings (`'\x73\x65\x74'` for `'set'`), at least 50 and one in every
   1000 characters;
 
