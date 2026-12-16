@@ -1,7 +1,8 @@
 /**
  * Signs that a script was obfuscated rather than minified. The Chrome Web Store rejects obfuscated
  * code ("Red Titanium"), and allows minified code. Each sign is one that obfuscators such as
- * javascript-obfuscator leave and a minifier (terser, esbuild, swc, uglify) does not.
+ * javascript-obfuscator or Dean Edwards' packer leave and a minifier (terser, esbuild, swc, uglify)
+ * does not.
  */
 import { lineStartsOf, position } from './patterns.ts';
 
@@ -42,6 +43,12 @@ const DEBUGGER_TRAP = /(['"])debu\1\s*\+\s*(['"])gger\2|constructor['"]?\]?\s*\(
 /** Self-defending code: it reads its own source and stops working once the source is reformatted. */
 const SELF_DEFENDING = /\(\(\(\.\+\)\+\)\+\)\+\$|function\\x20\*\\x5c\(\\x20\*\\x5c\)|function \*\\\\\( \*\\\\\)/;
 
+/**
+ * Dean Edwards' /packer/: the code is a word list rebuilt by a decoder at run time,
+ * `eval(function(p,a,c,k,e,r){…` (also `e,d`). Not in a string: an unpacker may hold the start.
+ */
+const PACKER = /(?<![\w$.'"`])eval\s*\(\s*function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k\s*,\s*e\s*,\s*[\w$]+\s*\)/;
+
 /** Numbers: obfuscators write every one in hex (`0x1`, `0xe`), a minifier writes `1` and `14`. */
 const NUMBER = /(?<![\w$.])(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w$])/g;
 const HEX_NUMBERS_MIN = 5;
@@ -80,6 +87,8 @@ export function detectObfuscation(text: string): ObfuscationSign | undefined {
   if (trap) strong.push(trap);
   const selfDefending = first(SELF_DEFENDING, text, 'self-defending code that checks its own source');
   if (selfDefending) strong.push(selfDefending);
+  const packed = first(PACKER, text, 'packed by a packer that rebuilds the code at run time');
+  if (packed) strong.push(packed);
   const letters = [...text.matchAll(LETTER_ESCAPE)];
   const manyLetters = letters.length >= LETTER_ESCAPES_MIN && letters.length >= text.length / LETTER_ESCAPES_PER;
   if (manyLetters && letters[0]) {

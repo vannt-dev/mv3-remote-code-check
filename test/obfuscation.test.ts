@@ -17,6 +17,10 @@ import { main } from '../src/cli.ts';
 // - obfuscated-self-defending.js: `--identifier-names-generator mangled --string-array false
 //   --self-defending true --debug-protection true`
 // - obfuscated-no-string-array.js: `--identifier-names-generator mangled --string-array false`
+// Dean Edwards' /packer/ output shape (word dictionary + decoder), each decodes back to source.js:
+// - packed-base62.js: `eval(function(p,a,c,k,e,r){…` with base62 words
+// - packed-base36.js: `eval(function(p,a,c,k,e,d){…`, the variant with `d` and base36 words
+// - eval-not-packed.js: plain eval and new Function, which are dynamic code but not packed
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'obfuscation');
 const read = (name: string) => fs.readFileSync(path.join(fixtures, name), 'utf8');
 const reasons = (name: string) => detectObfuscation(read(name))?.reasons ?? [];
@@ -51,6 +55,32 @@ test('without a string array or _0x names: hex numbers and escaped spaces togeth
   assert.deepEqual(
     found.map((r) => r.replace(/\d+/g, 'N')),
     ['N of N numbers written in hex', 'N plain characters escaped in strings, such as \\xN']
+  );
+});
+
+test('Dean Edwards packer: eval(function(p,a,c,k,e,r) and the e,d variant are each enough', () => {
+  for (const name of ['packed-base62.js', 'packed-base36.js']) {
+    const found = detectObfuscation(read(name));
+    assert.ok(found?.reasons.includes('packed by a packer that rebuilds the code at run time'), name);
+    assert.match(found?.match ?? '', /^eval\(function\(p,a,c,k,e,[rd]\)$/, name);
+    assert.equal(found?.line, 1, name);
+    assert.equal(found?.column, 1, name);
+  }
+});
+
+test('plain eval(function(…)) and new Function are not packed code', () => {
+  assert.equal(detectObfuscation(read('eval-not-packed.js')), undefined);
+  // the scan still reports them as dynamic code, as before, and adds no obfuscation warning
+  const result = scanFiles(
+    Object.entries({
+      'manifest.json': JSON.stringify({ manifest_version: 3, background: { service_worker: 'bg.js' } }),
+      'bg.js': read('eval-not-packed.js'),
+    }).map(([name, text]) => ({ name, read: () => text }))
+  );
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(
+    result.warnings.map((w) => w.rule),
+    ['dynamic-code', 'dynamic-code', 'dynamic-code']
   );
 });
 
