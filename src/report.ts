@@ -11,6 +11,8 @@ const RULE_TEXT: Record<Finding['rule'], string> = {
   'case-mismatch': 'file the manifest names differs in case',
   'backslash-path': 'file name with backslashes',
   'obfuscated-code': 'obfuscated code',
+  'insecure-request': 'request over plain HTTP',
+  'data-in-url': 'data in a URL',
 };
 
 /** How a dynamic-code warning is reported: a warning, or an error with --fail-on-dynamic-code. */
@@ -48,6 +50,15 @@ const GROUPS: { rules: Finding['rule'][]; text: string; prefix: string; descript
       'The script carries signs of an obfuscator such as javascript-obfuscator (_0x names, a rotated string ' +
       'array, escaped letters, debugger traps, self-defending code). The Chrome Web Store rejects obfuscated ' +
       'code; minified code is allowed.',
+  },
+  {
+    rules: ['insecure-request', 'data-in-url'],
+    text: 'user data sent over plain HTTP or put in a URL, which the Chrome Web Store rejects (Purple Copper)',
+    prefix: 'User data',
+    description:
+      'A request (fetch, sendBeacon, XMLHttpRequest, WebSocket, EventSource or a form) goes to another host over ' +
+      'http:// or ws://, or an address carries a token, a password or an email address. The Chrome Web Store asks ' +
+      'for user data to be sent encrypted, and not in query parameters even over HTTPS ("Purple Copper").',
   },
 ];
 const groupOf = (rule: Finding['rule']) => GROUPS.find((g) => g.rules.includes(rule));

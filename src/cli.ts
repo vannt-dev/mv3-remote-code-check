@@ -14,8 +14,9 @@ a content security policy that allows them). Exits 1 when it finds any.
 It also warns about dynamic code in scripts (eval, new Function, a string given to setTimeout or
 setInterval), which the MV3 content security policy blocks, and about files the manifest names
 that are missing from the package or differ in case, about file names with backslashes (a .zip
-made by Compress-Archive in Windows PowerShell 5.1), and about scripts that look obfuscated, which
-the Chrome Web Store rejects (minified code is fine). A warning does not change the exit code;
+made by Compress-Archive in Windows PowerShell 5.1), about scripts that look obfuscated, which
+the Chrome Web Store rejects (minified code is fine), and about user data sent over plain HTTP or
+put in a URL (a token, a password or an email address). A warning does not change the exit code;
 --fail-on-dynamic-code makes dynamic code an error.
 
 options:

@@ -107,6 +107,8 @@ test('sarif: one log for GitHub code scanning, every rule named, findings placed
       'case-mismatch',
       'backslash-path',
       'obfuscated-code',
+      'insecure-request',
+      'data-in-url',
     ]
   );
   assert.equal(sarifRun.results.length, 1);
