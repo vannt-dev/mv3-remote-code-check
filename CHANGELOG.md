@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.9.0...v0.10.0) (2026-12-16)
+
+
+### Features
+
+* **obfuscation:** warn about code packed by Dean Edwards' packer ([#44](https://github.com/vannt-dev/mv3-remote-code-check/issues/44)) ([95378ed](https://github.com/vannt-dev/mv3-remote-code-check/commit/95378ede6be17c66e12c949dc233677ffb42bb12))
+
 ## [0.9.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.8.0...v0.9.0) (2026-12-10)
 
 
