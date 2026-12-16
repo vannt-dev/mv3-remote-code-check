@@ -118,6 +118,33 @@ it never changes the exit code, also with `--fail-on-dynamic-code`. `--exclude <
 `--allow <text>` leaves out a file whose first sign contains the text (`--allow _0x`). It does not read
 scripts inline in HTML, and an obfuscator that leaves other signs can pass unseen.
 
+### Warning: user data sent over plain HTTP or put in a URL
+
+| Rule               | Example                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `insecure-request` | `fetch("http://api.example.com/save")`, `<form action="http://forms.example.com">` |
+| `data-in-url`      | `"https://api.example.com/me?access_token="+t`, `"…?email=me%40example.com"`       |
+
+The Chrome Web Store asks extensions to send user data encrypted and not to put it in URL query
+parameters, even over HTTPS, since servers log them (the "Purple Copper" rejection).
+
+- `insecure-request`: a script calls `fetch`, `navigator.sendBeacon`, `XMLHttpRequest`'s
+  `open(method, url)`, `new WebSocket` or `new EventSource` with an `http://` or `ws://` address on
+  another host, or a page has a `<form action="http://…">`. `localhost`, `*.localhost`, `127.x.x.x`,
+  `[::1]` and `0.0.0.0` are left out. Other `http://` addresses (XML namespaces, licence links) send
+  nothing and give no warning.
+- `data-in-url`: an address in quotes carries a user name and password (`https://bob:pw@host`), a
+  query or fragment parameter named `token`, `access_token`, `api_key`, `apikey`, `client_secret`,
+  `secret`, `password`, `pwd`, `email`, `session_id` or `jwt` (also with no value yet: `?token=${t}`),
+  an email address or a JSON Web Token as a value.
+
+Each address is reported once per file and rule, at the address. About 14 000 files of npm packages
+(209 MB of bundles, minified builds and sources) give five warnings, all real tokens in test files.
+Like the other warnings it never changes the exit code, also with `--fail-on-dynamic-code`;
+`--allow <text>` leaves out addresses that contain the text (`--allow api.example.com`). An address
+held in a variable, or whose host is put together at run time (`"http://"+host`), is not seen, nor
+are requests made by other libraries' functions (`axios.post`, `$.ajax`).
+
 ### Which npm package it came from
 
 A finding in a bundle such as `dist/vendor.js` names the npm package it came from when it can, so
@@ -206,7 +233,8 @@ before anything is printed: if one cannot be read, the command exits 2 with the 
 
 The exit code is 0 when the package is clean, 1 when remotely hosted code was found, and 2 on a usage
 error, an unreadable package or a bad config file. `dynamic-code` warnings leave it at 0 unless
-`--fail-on-dynamic-code` is given; `missing-file`, `case-mismatch`, `backslash-path` and `obfuscated-code` warnings always do. In `--format json` they are in a `warnings` array next to
+`--fail-on-dynamic-code` is given; `missing-file`, `case-mismatch`, `backslash-path`, `obfuscated-code`,
+`insecure-request` and `data-in-url` warnings always do. In `--format json` they are in a `warnings` array next to
 `findings`; in `github` and `sarif` they have the level `warning` (`error` with the flag).
 
 ### Config file
@@ -307,18 +335,29 @@ The plugin does not read the config file; pass `allow` and `exclude` to it direc
 ## API
 
 ```js
-import { scanPath, findRemoteCode, stripRemoteCode, checkManifest, checkManifestFiles, detectObfuscation } from 'mv3-remote-code-check';
+import {
+  scanPath,
+  findRemoteCode,
+  stripRemoteCode,
+  checkManifest,
+  checkManifestFiles,
+  detectObfuscation,
+  locateUserDataRisks,
+} from 'mv3-remote-code-check';
 
 const { files, findings, warnings } = scanPath('dist'); // or a .zip / .crx
 // findings: [{ file, line, column, match, rule, package?, hint? }]
 // warnings: the same shape, rule 'dynamic-code', 'missing-file', 'case-mismatch', 'backslash-path'
-// or 'obfuscated-code'
+// 'obfuscated-code', 'insecure-request' or 'data-in-url'
 
 // only the manifest's file references, given every file name of the package
 checkManifestFiles(manifestText, 'manifest.json', names); // [{ match, rule, detail, line?, column? }]
 
 // the signs of obfuscation in one script, or undefined
 detectObfuscation(scriptText); // { match, index, line, column, reasons: ['63 names like _0x5da8dd', …] }
+
+// requests over plain HTTP and data in addresses, in a script or a page
+locateUserDataRisks(scriptText, 'script'); // [{ match, rule, index, line, column, detail }]
 ```
 
 ## Limits

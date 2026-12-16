@@ -4,6 +4,7 @@ import { locateRemoteCode, type Located, type Rule } from './patterns.ts';
 import { checkManifest } from './manifest.ts';
 import { locateDynamicCode } from './dynamic.ts';
 import { detectObfuscation, type ObfuscationRule } from './obfuscation.ts';
+import { locateUserDataRisks, type UserDataRule } from './user-data.ts';
 import { zipEntries, type PackageFile } from './zip.ts';
 import { OriginFinder, type NpmPackage } from './origin.ts';
 import { hintFor, type SdkHint } from './known-sdks.ts';
@@ -11,6 +12,9 @@ import { checkBackslashNames, checkManifestFiles, forwardSlashes, type FileRule 
 
 /** Files the review reads as code or as markup that can load code. */
 export const SCANNED = /\.(?:m?js|cjs|html?|css|json|svg|xhtml)$/i;
+
+/** Pages, read for forms that post over plain HTTP. */
+const PAGES = /\.(?:html?|xhtml)$/i;
 
 /** Files also read for dynamic code (eval and the like). */
 export const SCRIPTS = /\.(?:m?js|cjs)$/i;
@@ -24,7 +28,7 @@ export interface Finding {
   line?: number;
   column?: number;
   match: string;
-  rule: Rule | FileRule | ObfuscationRule;
+  rule: Rule | FileRule | ObfuscationRule | UserDataRule;
   detail?: string;
   /** The npm package the finding came from, when a source map or a bundler comment says so. */
   package?: NpmPackage;
@@ -48,7 +52,8 @@ export interface ScanResult {
    * Dynamic code (rule `dynamic-code`), blocked by the MV3 content security policy at run time, and
    * files the manifest names that the package lacks (`missing-file`) or has in another case
    * (`case-mismatch`), one `backslash-path` warning when file names split folders with `\`, and
-   * scripts that look obfuscated rather than minified (`obfuscated-code`).
+   * scripts that look obfuscated rather than minified (`obfuscated-code`), and user data sent over
+   * plain HTTP (`insecure-request`) or put in an address (`data-in-url`).
    */
   warnings: Finding[];
 }
@@ -76,12 +81,26 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
     count++;
     const text = file.read().toString('utf8');
     let originOf: ReturnType<OriginFinder['forFile']> | undefined;
-    const take = (into: Finding[], { match, rule, index, line, column }: Located) => {
+    const take = (
+      into: Finding[],
+      { match, rule, index, line, column }: Omit<Located, 'rule'> & { rule: Rule | UserDataRule },
+      detail?: string
+    ) => {
       if (allowed(match)) return;
       originOf ??= origins.forFile(file, text);
       const pkg = originOf(index, line, column);
-      const hint = rule === 'dynamic-code' ? undefined : hintFor(match, pkg);
-      into.push({ file: file.name, line, column, match, rule, ...(pkg ? { package: pkg } : {}), ...(hint ? { hint } : {}) });
+      // a known SDK's fix is about its remote code, not about dynamic code or user data
+      const hint = rule === 'dynamic-code' || detail ? undefined : hintFor(match, pkg);
+      into.push({
+        file: file.name,
+        line,
+        column,
+        match,
+        rule,
+        ...(detail ? { detail } : {}),
+        ...(pkg ? { package: pkg } : {}),
+        ...(hint ? { hint } : {}),
+      });
     };
     for (const located of locateRemoteCode(text)) take(findings, located);
     if (SCRIPTS.test(file.name)) {
@@ -98,6 +117,9 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
           detail: `looks obfuscated, not minified: ${reasons.join('; ')}. ${OBFUSCATION_POLICY}`,
         });
       }
+    }
+    if (SCRIPTS.test(file.name) || PAGES.test(file.name)) {
+      for (const risk of locateUserDataRisks(text, SCRIPTS.test(file.name) ? 'script' : 'html')) take(warnings, risk, risk.detail);
     }
     if (file.name === manifestName) {
       for (const finding of checkManifest(text)) {
