@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.10.0...v0.11.0) (2026-12-16)
+
+
+### Features
+
+* **user-data:** warn about user data sent over plain HTTP or put in a URL ([#46](https://github.com/vannt-dev/mv3-remote-code-check/issues/46)) ([270e060](https://github.com/vannt-dev/mv3-remote-code-check/commit/270e06038aea0e169a95b14592f1e3f40c754518))
+
 ## [0.10.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.9.0...v0.10.0) (2026-12-16)
 
 
