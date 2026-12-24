@@ -143,7 +143,7 @@ const SIGNS: ReadonlyMap<string, Signs> = new Map<string, Signs>([
     {
       api: ['tabs', 'windows', 'sessions'],
       // a tab also comes with an event, or as the sender of a message
-      words: `${TAB_EVENTS}|(?<=\\.)tab`,
+      words: `${TAB_EVENTS}|(?<=\\.)tab|(?<=[{,]\\s{0,20})tab(?=\\s*[,:}])`,
       what: 'chrome.tabs, chrome.windows or a tab from an event',
     },
   ],
@@ -167,9 +167,11 @@ const API_OBJECT = /(?<![\w$])(?:chrome|browser)(?![\w$])/g;
 // What may stand right after it, read from a short piece of the text.
 const MEMBER = /^\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/;
 const LITERAL_INDEX = /^\s*(?:\?\.)?\s*\[\s*(["'`])([\w$]+)\1\s*\]/;
-const INDEX = /^\s*(?:\?\.)?\s*\[\s*(?!\d)/;
+// a name or an expression; not a[0], nor the class of a regular expression (/chrome[-\w]*/)
+const INDEX = /^\s*(?:\?\.)?\s*\[\s*[A-Za-z_$("'`]/;
 const VALUE_ENDS = /^(?:[;,)}\]:]|\|\||\?\?|$)/;
 const VALUE_STARTS = /(?:[=(,:?&|[{>.]|\b(?:return|await|yield|in|of))$/;
+const TAKEN_OUT = /^\s*:\s*[\w$]+[^{}]*\}\s*(?:=(?!=)|\)\s*(?:=>|\{))/;
 const NAMED_INDEX = /[\w$)\].]\s*\[\s*["'`]$/;
 
 /** How much of the text around a word is looked at. */
@@ -183,6 +185,10 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export class PermissionUses {
   /** Set when a script can use an API without naming it: no permission is reported then. */
   hidden = false;
+  /** Whether there is a permission left to look for. */
+  get looking(): boolean {
+    return !this.hidden && this.asked.size > this.found.size;
+  }
   /** The permissions to look for, each with the manifest key that asks for it. */
   private readonly asked = new Map<string, string>();
   private readonly found = new Set<string>();
@@ -218,7 +224,7 @@ export class PermissionUses {
 
   /** Takes in a script, a page or a style sheet of the package. */
   read(text: string): void {
-    if (this.hidden || !this.asked.size) return;
+    if (!this.looking) return;
     for (const m of text.matchAll(API_OBJECT)) this.readObject(text, m.index, m[0]);
     if (this.looseNames) {
       for (const m of text.matchAll(this.looseNames)) {
@@ -252,8 +258,12 @@ export class PermissionUses {
     // globalThis["chrome"]
     if (/^["'`]\s*\]/.test(after) && NAMED_INDEX.test(before)) this.passedOn = true;
     if (!VALUE_STARTS.test(before) || before.endsWith('process.')) return;
-    // the key of an object ({chrome:49}) is another thing than a value (a?chrome:b)
-    if (rest.startsWith(':') && /[{,]$/.test(before)) return;
+    // the key of an object ({chrome:49}) is another thing than a value (a?chrome:b), but for the
+    // one that takes it out of the global object: const{chrome:c}=globalThis, ({chrome:c})=>
+    if (rest.startsWith(':') && /[{,]$/.test(before)) {
+      this.passedOn = TAKEN_OUT.test(text.slice(index + word.length, index + word.length + 2 * NEAR));
+      return;
+    }
     const lineEnds = /^[^\S\n]*\n\s*[\w$]/.test(after);
     if (VALUE_ENDS.test(rest) || lineEnds) this.passedOn = true;
   }

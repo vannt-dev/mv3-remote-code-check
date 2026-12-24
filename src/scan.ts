@@ -96,7 +96,7 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
     if (data && /\.map$/i.test(file.name) && !isExcluded(file.name)) data.readPackages(file.name, file.read().toString('utf8'));
     if (!SCANNED.test(file.name)) continue;
     if (isExcluded(file.name)) {
-      if (uses) readExcluded(file, uses);
+      if (uses?.looking) readExcluded(file, uses);
       continue;
     }
     count++;

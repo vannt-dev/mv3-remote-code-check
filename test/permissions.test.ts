@@ -48,6 +48,9 @@ test('every way built code names an API counts as a use', () => {
     'const c=globalThis["chrome"];c.cookies.get(a)',
     'const api=window.browser||chrome;api["cookies"].get(a)',
     'const c=chrome\nc.cookies.get(a)',
+    'const{chrome:e}=globalThis;e.cookies.get(a)',
+    'const { chrome: e, document: d } = window;\ne.cookies.get(a)',
+    'const{chrome}=globalThis;(({chrome:c})=>c.cookies.get(a))(self)',
   ]) {
     assert.deepEqual(unused({ permissions: ['cookies'] }, code), [], code);
     // and the check is alive on the same code: a permission that is not there is reported
@@ -77,9 +80,10 @@ test('a name that only looks like dynamic access or an alias does not switch the
     '"undefined"!=typeof chrome&&chrome.runtime',
     'if(void 0!==chrome&&chrome.runtime)x()',
     'chrome===null||chrome===void 0?void 0:chrome.runtime',
-    'var icons={console:a,browser:tpt,person:b}',
+    'var icons={console:a,browser:tpt,person:b},m=new Map(Object.entries(icons))',
     'var support={chrome:"49",firefox:"52"}',
     'chrome["runtime"].id',
+    'x=/^(chrome[-\\w]*|browser[\\d.]+|chrome[^/]):/.test(u)',
     'open("chrome://extensions");x="the browser, or chrome"',
   ]) {
     // `.history` on another object is no use of chrome.history when nothing holds the API object
@@ -116,6 +120,8 @@ test('permissions that are not a namespace of the same name', () => {
     ['notifications', 'self.registration.showNotification("a")'],
     ['tabs', 'chrome.windows.getAll({populate:true})'],
     ['tabs', 'chrome.runtime.onMessage.addListener((m,s)=>s.tab.url)'],
+    ['tabs', 'chrome.runtime.onMessage.addListener((m,{tab:t})=>t.url)'],
+    ['tabs', 'chrome.runtime.onMessage.addListener((m, { frameId, tab }) => tab.url)'],
     ['contextMenus', 'browser.menus.create(o)'],
   ];
   for (const [permission, code] of cases) {
@@ -175,6 +181,16 @@ test('a page and an excluded script count as uses; --allow leaves a permission o
   assert.deepEqual(unused({ permissions: ['cookies'] }, vendor, { exclude: ['vendor/**'] }), []);
   assert.deepEqual(unused({ permissions: ['cookies'] }, vendor, { exclude: ['manifest.json'] }), []);
   assert.deepEqual(unused({ permissions: ['cookies', 'alarms'] }, '', { allow: ['cookies'] }), ['alarms']);
+});
+
+test('an excluded file is read only when a permission is left to look for', () => {
+  let read = 0;
+  const vendor: PackageFile = { name: 'vendor/a.js', read: () => (read++, Buffer.from('')) };
+  scanFiles([manifest({ permissions: ['<all_urls>'] }), vendor], { exclude: ['vendor/**'] });
+  scanFiles([manifest({ permissions: ['cookies'] }), file('a.js', 'chrome[x]'), vendor], { exclude: ['vendor/**'] });
+  assert.equal(read, 0);
+  scanFiles([manifest({ permissions: ['cookies'] }), vendor], { exclude: ['vendor/**'] });
+  assert.equal(read, 1);
 });
 
 test('nothing is said about a package whose scripts cannot all be read', () => {
