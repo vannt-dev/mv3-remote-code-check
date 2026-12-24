@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.11.0...v0.12.0) (2026-12-24)
+
+
+### Features
+
+* list where a package can send data, warn about unused permissions ([#50](https://github.com/vannt-dev/mv3-remote-code-check/issues/50)) ([0b8c20d](https://github.com/vannt-dev/mv3-remote-code-check/commit/0b8c20d8718c623b75d067b6128571a4e5ffcb18))
+
 ## [0.11.0](https://github.com/vannt-dev/mv3-remote-code-check/compare/v0.10.0...v0.11.0) (2026-12-16)
 
 
