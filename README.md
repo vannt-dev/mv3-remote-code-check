@@ -145,6 +145,38 @@ Like the other warnings it never changes the exit code, also with `--fail-on-dyn
 held in a variable, or whose host is put together at run time (`"http://"+host`), is not seen, nor
 are requests made by other libraries' functions (`axios.post`, `$.ajax`).
 
+### Warning: permissions with no use found
+
+| Rule                | Example                                                                    |
+| ------------------- | -------------------------------------------------------------------------- |
+| `unused-permission` | `"permissions": ["cookies"]` when no script of the package names `cookies` |
+
+The Chrome Web Store rejects an extension that asks for a permission it does not use (the "Purple
+Potassium" rejection). Most permissions unlock one API, and a minifier cannot rename
+`chrome.cookies`, so a permission in `permissions` or `optional_permissions` whose API no script or
+page names is probably unused.
+
+**It is a guess**, and it would rather say nothing than be wrong:
+
+- `chrome[name]` or `browser[name]` anywhere in the package, or a script that looks obfuscated, turns
+  the check off for the whole package. So does a script or page that the manifest names and the
+  package lacks, and a folder with sources (`.ts`, `.tsx`, `.vue`, …) rather than a build.
+- When a script puts the API object in a variable or passes it on (`const api = chrome`, as
+  `webextension-polyfill` does), any property, key or string with the API's name counts as a use:
+  `window.history` then hides an unused `history`.
+- Comments and strings are read like code, and files left out with `--exclude` are read for this check.
+- `activeTab` counts as used by `chrome.tabs`, `chrome.scripting` and similar APIs, or by a click,
+  menu or shortcut event; `tabs` by anything that hands over a tab. An optional permission counts as
+  used when a script asks for it by name.
+- Host patterns, `background`, and permissions the tool does not know are never reported. A manifest
+  key that needs the permission (`side_panel`, `declarative_net_request`, …) is a use of it.
+
+On the 304 extensions of Google's `chrome-extensions-samples` it gives three warnings, all correct, and
+none on the released packages of 12 popular extensions (uBlock Origin, Dark Reader, Stylus, …). The
+other side: it says nothing about a permission whose API is used but not needed (`tabs`, when no
+script reads a tab's address). Like the other warnings it never changes the exit code;
+`--allow cookies` leaves a permission out.
+
 ### Which npm package it came from
 
 A finding in a bundle such as `dist/vendor.js` names the npm package it came from when it can, so
@@ -203,6 +235,57 @@ In `--format json` such a finding has a `hint` field (`sdk`, `text`, `url`); in 
 has the properties `fixSdk`, `fixHint` and `fixUrl`; `github` annotations and the Markdown summary
 carry the hint too. It never changes the exit code. The list is `KNOWN_SDKS` in the API.
 
+## Where the package can send data
+
+The Privacy tab of the Chrome Web Store asks which data the extension collects and why it needs each
+host. Data collected by a bundled library counts too, and a declaration that does not match the code
+is the "Purple Argon" rejection. `--data-report` adds a list to work from:
+
+```sh
+npx mv3-remote-code-check my-extension-1.2.0.zip --data-report
+```
+
+```
+my-extension-1.2.0.zip: where this package can send data
+  Requests to a host written in the scripts: 1
+    https://api.example.com  fetch, sendBeacon  background.js:1:1, 1:76
+  Requests whose address is not written out, to check by hand: 2
+    background.js:1:153, 1:167  fetch
+      hosts named in the file: o123.ingest.sentry.io, sync.example.com
+  Loaded by pages and style sheets: 1
+    https://fonts.googleapis.com  link  popup.html:4:5
+  Signs of analytics and error-reporting SDKs: 1
+    Sentry  o123.ingest.sentry.io  background.js
+  Hosts the manifest asks for: 1
+    host_permissions  https://*.example.com/*
+```
+
+- **Requests**: the address given to `fetch`, `navigator.sendBeacon`, `XMLHttpRequest`,
+  `new WebSocket` or `new EventSource`, and `<form action>` in a page. A host put together at run
+  time is shown as far as it is written (`https://eu-…`). Files of the package (`fetch("data.json")`,
+  `chrome.runtime.getURL`) are left out.
+- **Address not written out**: `fetch(url)` says nothing about where it goes, and most code is like
+  that, so these calls are listed for you to look at, with the `https://` and `wss://` hosts named in
+  the same file. Many are libraries that read the package's own files.
+- **Loaded by pages**: images, fonts, styles, scripts and frames from other hosts, in `.html` and
+  `.css` files.
+- **SDKs**: Amplitude, Application Insights, Bugsnag, Datadog, FullStory, Google Analytics, Heap,
+  Hotjar, LogRocket, Microsoft Clarity, Mixpanel, New Relic, OpenReplay, Plausible, PostHog, Raygun,
+  Rollbar, Segment, Sentry, Statsig and TrackJS, by the address they send to, or by their npm package
+  in a source map or a bundler comment. An extension that blocks trackers names such addresses
+  without using the SDK.
+- **Hosts of the manifest**: `host_permissions`, `optional_host_permissions`, the matches of
+  `content_scripts`, and the patterns Manifest V2 keeps in `permissions`.
+
+It is a list to read, not a check: it never changes the exit code, `--allow` does not shorten it, and
+`--exclude` leaves files out of it. `text` and `github` print it after the usual report, `json` has
+all of it in `dataReport`, and `--summary` gets it as Markdown. SARIF has no place for it, so
+`--format sarif` needs `--summary` with it.
+
+It cannot list what it does not see: requests through a copy of `fetch` (`const f = fetch`), an
+address set as the `src` of an image in a script, WebRTC, scripts inline in a page, and what a server
+does with the data. "None" means none was found in the text, not that nothing is sent.
+
 ## CLI
 
 The CLI, the plugin and the API need Node.js 22.18 or newer.
@@ -217,16 +300,17 @@ dist: 1 reference(s) to remotely hosted code, which Manifest V3 forbids
   chunks/vendor-pdf.js:1:48213  https://cdnjs.cloudflare.com/ajax/libs/pdfobject/2.1.1/pdfobject.min.js  (address on a script CDN)
 ```
 
-| Option                      | Meaning                                                                     |
-| --------------------------- | --------------------------------------------------------------------------- |
-| `--format <f>`              | `text` (default), `json`, `github` (annotations) or `sarif` (code scanning) |
-| `--allow <text>`            | leave out findings that contain this text (repeatable)                      |
-| `--exclude <glob>`          | leave out files matching the glob, `*` one segment, `**` any (repeatable)   |
-| `--summary <file>`          | also append a Markdown report there, e.g. `$GITHUB_STEP_SUMMARY`            |
-| `--fail-on-dynamic-code`    | exit 1 on `dynamic-code` warnings too, and report them as errors            |
-| `--no-fail-on-dynamic-code` | keep them warnings, even when the config file says otherwise                |
-| `--config <file>`           | read the settings from this file instead of looking for one                 |
-| `--no-config`               | do not read a config file                                                   |
+| Option                      | Meaning                                                                       |
+| --------------------------- | ----------------------------------------------------------------------------- |
+| `--format <f>`              | `text` (default), `json`, `github` (annotations) or `sarif` (code scanning)   |
+| `--allow <text>`            | leave out findings that contain this text (repeatable)                        |
+| `--exclude <glob>`          | leave out files matching the glob, `*` one segment, `**` any (repeatable)     |
+| `--summary <file>`          | also append a Markdown report there, e.g. `$GITHUB_STEP_SUMMARY`              |
+| `--fail-on-dynamic-code`    | exit 1 on `dynamic-code` warnings too, and report them as errors              |
+| `--no-fail-on-dynamic-code` | keep them warnings, even when the config file says otherwise                  |
+| `--data-report`             | also list [where the package can send data](#where-the-package-can-send-data) |
+| `--config <file>`           | read the settings from this file instead of looking for one                   |
+| `--no-config`               | do not read a config file                                                     |
 
 With several paths, `--format json` prints one array with a report per path. Every path is read
 before anything is printed: if one cannot be read, the command exits 2 with the error and no report.
@@ -234,7 +318,7 @@ before anything is printed: if one cannot be read, the command exits 2 with the 
 The exit code is 0 when the package is clean, 1 when remotely hosted code was found, and 2 on a usage
 error, an unreadable package or a bad config file. `dynamic-code` warnings leave it at 0 unless
 `--fail-on-dynamic-code` is given; `missing-file`, `case-mismatch`, `backslash-path`, `obfuscated-code`,
-`insecure-request` and `data-in-url` warnings always do. In `--format json` they are in a `warnings` array next to
+`insecure-request`, `data-in-url` and `unused-permission` warnings always do. In `--format json` they are in a `warnings` array next to
 `findings`; in `github` and `sarif` they have the level `warning` (`error` with the flag).
 
 ### Config file
@@ -284,6 +368,7 @@ can instead sit under a `"mv3RemoteCodeCheck"` key in `package.json`.
     # exclude: '**/*.map'
     # fail: 'false'   # report only
     # fail-on-dynamic-code: 'true'   # also fail on eval / new Function
+    # data-report: 'true'   # where the package can send data, in the job summary
     # config: ci/mv3-check.json   # or 'false' to read no config file
 ```
 
@@ -348,7 +433,10 @@ import {
 const { files, findings, warnings } = scanPath('dist'); // or a .zip / .crx
 // findings: [{ file, line, column, match, rule, package?, hint? }]
 // warnings: the same shape, rule 'dynamic-code', 'missing-file', 'case-mismatch', 'backslash-path'
-// 'obfuscated-code', 'insecure-request' or 'data-in-url'
+// 'obfuscated-code', 'insecure-request', 'data-in-url' or 'unused-permission'
+
+// where the package can send data: { requests, unresolved, loads, sdks, hosts }
+const { dataReport } = scanPath('dist', { dataReport: true });
 
 // only the manifest's file references, given every file name of the package
 checkManifestFiles(manifestText, 'manifest.json', names); // [{ match, rule, detail, line?, column? }]

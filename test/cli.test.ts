@@ -109,6 +109,7 @@ test('sarif: one log for GitHub code scanning, every rule named, findings placed
       'obfuscated-code',
       'insecure-request',
       'data-in-url',
+      'unused-permission',
     ]
   );
   assert.equal(sarifRun.results.length, 1);

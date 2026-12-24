@@ -5,6 +5,8 @@ import { checkManifest } from './manifest.ts';
 import { locateDynamicCode } from './dynamic.ts';
 import { detectObfuscation, type ObfuscationRule } from './obfuscation.ts';
 import { locateUserDataRisks, type UserDataRule } from './user-data.ts';
+import { DataReportBuilder, type DataReport } from './data-report.ts';
+import { PermissionUses, type PermissionRule } from './permissions.ts';
 import { zipEntries, type PackageFile } from './zip.ts';
 import { OriginFinder, type NpmPackage } from './origin.ts';
 import { hintFor, type SdkHint } from './known-sdks.ts';
@@ -15,6 +17,12 @@ export const SCANNED = /\.(?:m?js|cjs|html?|css|json|svg|xhtml)$/i;
 
 /** Pages, read for forms that post over plain HTTP. */
 const PAGES = /\.(?:html?|xhtml)$/i;
+
+/** Files that can use an extension API, or an address a permission unlocks. */
+const API_USERS = /\.(?:m?js|cjs|html?|xhtml|css)$/i;
+
+/** Sources a build compiles: with them in it, a folder is not a built package. */
+const SOURCES = /(?<!\.d)\.(?:[cm]?tsx?|jsx|vue|svelte)$/i;
 
 /** Files also read for dynamic code (eval and the like). */
 export const SCRIPTS = /\.(?:m?js|cjs)$/i;
@@ -28,7 +36,7 @@ export interface Finding {
   line?: number;
   column?: number;
   match: string;
-  rule: Rule | FileRule | ObfuscationRule | UserDataRule;
+  rule: Rule | FileRule | ObfuscationRule | UserDataRule | PermissionRule;
   detail?: string;
   /** The npm package the finding came from, when a source map or a bundler comment says so. */
   package?: NpmPackage;
@@ -41,6 +49,8 @@ export interface ScanOptions {
   allow?: readonly string[];
   /** Leave out files matching one of these globs (`*` one segment, `**` any number). */
   exclude?: readonly string[];
+  /** Also list where the package can send data. `allow` does not apply to that list. */
+  dataReport?: boolean;
 }
 
 export interface ScanResult {
@@ -52,10 +62,13 @@ export interface ScanResult {
    * Dynamic code (rule `dynamic-code`), blocked by the MV3 content security policy at run time, and
    * files the manifest names that the package lacks (`missing-file`) or has in another case
    * (`case-mismatch`), one `backslash-path` warning when file names split folders with `\`, and
-   * scripts that look obfuscated rather than minified (`obfuscated-code`), and user data sent over
-   * plain HTTP (`insecure-request`) or put in an address (`data-in-url`).
+   * scripts that look obfuscated rather than minified (`obfuscated-code`), user data sent over
+   * plain HTTP (`insecure-request`) or put in an address (`data-in-url`), and permissions no script
+   * seems to use (`unused-permission`).
    */
   warnings: Finding[];
+  /** Where the package can send data, with the option `dataReport`. */
+  dataReport?: DataReport;
 }
 
 /** Scans an unpacked extension folder or a packed .zip / .crx. */
@@ -66,7 +79,7 @@ export function scanPath(target: string, options: ScanOptions = {}): ScanResult 
 }
 
 /** The same over files already in memory. */
-export function scanFiles(files: readonly PackageFile[], { allow = [], exclude = [] }: ScanOptions = {}): ScanResult {
+export function scanFiles(files: readonly PackageFile[], { allow = [], exclude = [], dataReport = false }: ScanOptions = {}): ScanResult {
   const excluded = exclude.map(globToRegExp);
   // globs are written with '/', which a name with backslashes (a\b) matches as a/b
   const isExcluded = (name: string) => excluded.some((re) => re.test(forwardSlashes(name)));
@@ -75,20 +88,28 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
   const findings: Finding[] = [];
   const warnings: Finding[] = [];
   const origins = new OriginFinder(files);
+  const manifest = files.find((f) => f.name === manifestName);
+  const uses = manifest && !isExcluded(manifest.name) ? new PermissionUses(manifest.read().toString('utf8')) : undefined;
+  const data = dataReport ? new DataReportBuilder() : undefined;
   let count = 0;
   for (const file of files) {
-    if (!SCANNED.test(file.name) || isExcluded(file.name)) continue;
+    if (data && /\.map$/i.test(file.name) && !isExcluded(file.name)) data.readPackages(file.name, file.read().toString('utf8'));
+    if (!SCANNED.test(file.name)) continue;
+    if (isExcluded(file.name)) {
+      if (uses?.looking) readExcluded(file, uses);
+      continue;
+    }
     count++;
     const text = file.read().toString('utf8');
     let originOf: ReturnType<OriginFinder['forFile']> | undefined;
+    const packageAt: ReturnType<OriginFinder['forFile']> = (...at) => (originOf ??= origins.forFile(file, text))(...at);
     const take = (
       into: Finding[],
       { match, rule, index, line, column }: Omit<Located, 'rule'> & { rule: Rule | UserDataRule },
       detail?: string
     ) => {
       if (allowed(match)) return;
-      originOf ??= origins.forFile(file, text);
-      const pkg = originOf(index, line, column);
+      const pkg = packageAt(index, line, column);
       // a known SDK's fix is about its remote code, not about dynamic code or user data
       const hint = rule === 'dynamic-code' || detail ? undefined : hintFor(match, pkg);
       into.push({
@@ -103,9 +124,14 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
       });
     };
     for (const located of locateRemoteCode(text)) take(findings, located);
+    if (API_USERS.test(file.name)) uses?.read(text);
+    if (SCRIPTS.test(file.name)) data?.readScript(file.name, text, packageAt);
+    else if (PAGES.test(file.name)) data?.readPage(file.name, text);
+    else if (/\.css$/i.test(file.name)) data?.readStyle(file.name, text);
     if (SCRIPTS.test(file.name)) {
       for (const located of locateDynamicCode(text)) take(warnings, located);
       const sign = detectObfuscation(text);
+      if (sign && uses) uses.hidden = true;
       if (sign && !allowed(sign.match)) {
         const { match, line, column, reasons } = sign;
         warnings.push({
@@ -130,14 +156,29 @@ export function scanFiles(files: readonly PackageFile[], { allow = [], exclude =
   const backslashes = checkBackslashNames(files.map((f) => f.name).filter((name) => !isExcluded(name) && !allowed(name)));
   if (backslashes) warnings.push({ file: backslashes.match, ...backslashes });
   // every file counts as present, an excluded one too; only the manifest's own exclusion skips this
-  const manifest = files.find((f) => f.name === manifestName);
-  if (manifest && manifestName && !isExcluded(manifestName)) {
+  if (manifest && uses) {
     const names = files.map((f) => f.name);
-    for (const { line, column, ...finding } of checkManifestFiles(manifest.read().toString('utf8'), manifestName, names)) {
-      if (!allowed(finding.match)) warnings.push({ file: manifestName, ...(line ? { line, column } : {}), ...finding });
+    const named = checkManifestFiles(manifest.read().toString('utf8'), manifest.name, names);
+    // a script or page that is not there could hold the use, and so could a source that is not read
+    const unreadable = named.some((f) => f.rule === 'missing-file' && API_USERS.test(f.match)) || names.some((name) => SOURCES.test(name));
+    for (const { line, column, ...finding } of [...named, ...(unreadable ? [] : uses.unused())]) {
+      if (!allowed(finding.match)) warnings.push({ file: manifest.name, ...(line ? { line, column } : {}), ...finding });
     }
   }
-  return { files: count, findings, warnings };
+  if (!data) return { files: count, findings, warnings };
+  return { files: count, findings, warnings, dataReport: data.finish(manifest?.read().toString('utf8')) };
+}
+
+/** An excluded script is not checked, but the permissions it uses are used. */
+function readExcluded(file: PackageFile, uses: PermissionUses): void {
+  if (!API_USERS.test(file.name)) return;
+  try {
+    const text = file.read().toString('utf8');
+    uses.read(text);
+    if (SCRIPTS.test(file.name) && detectObfuscation(text)) uses.hidden = true;
+  } catch {
+    uses.hidden = true;
+  }
 }
 
 /**

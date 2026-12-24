@@ -647,12 +647,24 @@ bundles/esbuild-map: 1 warning(s): dynamic code, which the MV3 content security 
                 Chrome Web Store asks for user data to be sent encrypted and kept out of query parameters. A warning.
               </td>
             </tr>
+            <tr>
+              <th><code>unused-permission</code></th>
+              <td data-i18n="what.permission">
+                A permission in the manifest, such as <code>cookies</code>, whose API no script of the package names. The Chrome Web Store
+                rejects permissions an extension does not use. A guess that stays silent when in doubt, and a warning.
+              </td>
+            </tr>
           </table>
         </div>
         <p class="sub" data-i18n="what.pkg" style="margin-top: 16px">
           Each finding in a bundle names the npm package it came from, for certain with a source map:
           <code>from npm package lodash@4.17.21 via source map</code>. Without one, it is a marked guess from esbuild or webpack module
           comments. It is in the text, JSON and SARIF output and never changes the exit code.
+        </p>
+        <p class="sub" data-i18n="what.data" style="margin-top: 16px">
+          With <code>--data-report</code> it also lists where the package can send data, to help fill in the Store's Privacy tab: hosts in
+          requests, requests whose address is not written out, hosts that pages load from, signs of 21 analytics SDKs, and the hosts the
+          manifest asks for.
         </p>
       </section>
 
@@ -760,6 +772,10 @@ export default defineConfig({
             'Script trông như bị làm rối (obfuscate) chứ không chỉ minify (tên <code>_0x</code>, mảng chuỗi bị xoay, chữ bị escape, bẫy debugger), Chrome Web Store sẽ từ chối. Code minify thì không sao. Chỉ cảnh báo.',
           'what.userdata':
             'Request tới host khác qua <code>http://</code> hoặc <code>ws://</code> (<code>fetch</code>, <code>sendBeacon</code>, <code>XMLHttpRequest</code>, <code>WebSocket</code>, form), hoặc token, mật khẩu, email nằm trong địa chỉ. Chrome Web Store yêu cầu gửi dữ liệu người dùng có mã hóa và không đặt trong query parameter. Chỉ cảnh báo.',
+          'what.permission':
+            'Quyền khai báo trong manifest, ví dụ <code>cookies</code>, mà không script nào trong gói gọi tới API của nó. Chrome Web Store từ chối quyền không dùng. Đây là phỏng đoán, khi không chắc thì im lặng. Chỉ cảnh báo.',
+          'what.data':
+            'Thêm <code>--data-report</code> để liệt kê những nơi gói có thể gửi dữ liệu tới, giúp điền tab Privacy của Store: host trong các request, request có địa chỉ không viết sẵn, host mà trang tải về, dấu hiệu của 21 SDK phân tích, và các host manifest xin quyền.',
           'what.pkg':
             'Mỗi kết quả trong file bundle ghi rõ package npm nào gây ra: chắc chắn khi file có source map (<code>from npm package lodash@4.17.21 via source map</code>), còn không thì đoán từ comment module của esbuild hoặc webpack và ghi rõ là đoán. Thông tin có trong output text, JSON và SARIF, không đổi exit code.',
           'act.h2': 'Trong CI, trước mỗi lần phát hành',

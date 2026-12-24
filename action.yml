@@ -26,6 +26,10 @@ inputs:
     description: Set to 'true' to fail on dynamic code (eval, new Function) too, or 'false' to keep it a warning; left out, the config file decides (a warning by default).
     required: false
     default: ''
+  data-report:
+    description: Set to 'true' to also list, in the log and the job summary, where the package can send data (for the Privacy tab of the Chrome Web Store). It never fails the job.
+    required: false
+    default: ''
   config:
     description: The config file to read; left out, mv3-remote-code-check.config.json or the mv3RemoteCodeCheck key of package.json is looked for from the working directory up to the repository root. Set to 'false' to read none.
     required: false
@@ -51,6 +55,7 @@ runs:
         INPUT_EXCLUDE: ${{ inputs.exclude }}
         INPUT_FAIL: ${{ inputs.fail }}
         INPUT_FAIL_ON_DYNAMIC_CODE: ${{ inputs.fail-on-dynamic-code }}
+        INPUT_DATA_REPORT: ${{ inputs.data-report }}
         INPUT_CONFIG: ${{ inputs.config }}
       run: |
         args=()
@@ -59,6 +64,7 @@ runs:
         while IFS= read -r line; do [ -n "$line" ] && args+=(--exclude "$line"); done <<< "$INPUT_EXCLUDE"
         if [ "$INPUT_FAIL_ON_DYNAMIC_CODE" = true ]; then args+=(--fail-on-dynamic-code); fi
         if [ "$INPUT_FAIL_ON_DYNAMIC_CODE" = false ]; then args+=(--no-fail-on-dynamic-code); fi
+        if [ "$INPUT_DATA_REPORT" = true ]; then args+=(--data-report); fi
         if [ "$INPUT_CONFIG" = false ]; then args+=(--no-config); elif [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
         set +e
         node "$GITHUB_ACTION_PATH/bin/mv3-remote-code-check.js" "${args[@]}" --format github --summary "$GITHUB_STEP_SUMMARY"

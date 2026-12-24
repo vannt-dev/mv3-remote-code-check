@@ -20,6 +20,8 @@ test('a request over plain HTTP or WS to another host', () => {
     ['insecure-request', 'http://api.example.com/form'],
   ]);
   assert.deepEqual(found('e.open(t,"http://api.example.com/form")'), [['insecure-request', 'http://api.example.com/form']]);
+  // some minifiers write every string as a template
+  assert.deepEqual(found('e.open(`POST`,`http://api.example.com/form`)'), [['insecure-request', 'http://api.example.com/form']]);
   // a template literal ends where its first substitution starts
   assert.deepEqual(found('fetch(`http://api.example.com/u/${id}`)'), [['insecure-request', 'http://api.example.com/u/']]);
 });

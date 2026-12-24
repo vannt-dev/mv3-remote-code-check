@@ -93,7 +93,7 @@ function packagePath(value: string, base: string): string | undefined {
 }
 
 /** Line and column (1-based) of the first string value `value` in the manifest's text. */
-function locate(text: string, value: string): { line: number; column: number } | undefined {
+export function locate(text: string, value: string): { line: number; column: number } | undefined {
   const literal = JSON.stringify(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // a value, not a key: not followed by a colon
   const match = new RegExp(`${literal}(?!\\s*:)`).exec(text);
