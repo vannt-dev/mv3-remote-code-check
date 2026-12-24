@@ -36,6 +36,14 @@ const isWordChar = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) |
  * into spaces. Quotes, `${`, `}` and line breaks stay, so offsets and lines are those of the code.
  */
 export function maskStringsAndComments(code: string): string {
+  if (last?.code !== code) last = { code, masked: mask(code) };
+  return last.masked;
+}
+
+// Several checks read the same file one after the other; a script of 4 MB takes 0.2 s.
+let last: { code: string; masked: string } | undefined;
+
+function mask(code: string): string {
   const parts: string[] = [];
   let kept = 0;
   const blank = (from: number, to: number) => {
@@ -162,7 +170,8 @@ export function locateDynamicCode(code: string): Located[] {
   return found;
 }
 
-function closingParen(masked: string, open: number): number {
+/** Where the parenthesis at `open` closes, or -1 when that is too far away. */
+export function closingParen(masked: string, open: number): number {
   let depth = 0;
   const stop = Math.min(masked.length, open + CALL_LENGTH * 10);
   for (let i = open; i < stop; i++) {

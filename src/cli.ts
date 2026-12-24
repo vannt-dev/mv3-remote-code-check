@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { ConfigError, FORMATS, findConfig, loadConfig, type Config, type Format } from './config.ts';
 import { scanPath, type ScanResult } from './scan.ts';
-import { formatGithub, formatJson, formatMarkdown, formatSarif, formatText } from './report.ts';
+import { formatDataMarkdown, formatDataText, formatGithub, formatJson, formatMarkdown, formatSarif, formatText } from './report.ts';
 
 const USAGE = `usage: mv3-remote-code-check [<folder|.zip|.crx>...] [options]
 
@@ -15,8 +15,9 @@ It also warns about dynamic code in scripts (eval, new Function, a string given 
 setInterval), which the MV3 content security policy blocks, and about files the manifest names
 that are missing from the package or differ in case, about file names with backslashes (a .zip
 made by Compress-Archive in Windows PowerShell 5.1), about scripts that look obfuscated, which
-the Chrome Web Store rejects (minified code is fine), and about user data sent over plain HTTP or
-put in a URL (a token, a password or an email address). A warning does not change the exit code;
+the Chrome Web Store rejects (minified code is fine), about user data sent over plain HTTP or
+put in a URL (a token, a password or an email address), and about permissions the manifest asks
+for with no use found in the scripts (a guess). A warning does not change the exit code;
 --fail-on-dynamic-code makes dynamic code an error.
 
 options:
@@ -28,6 +29,9 @@ options:
                    exit 1 on dynamic code too, and report it as an error
   --no-fail-on-dynamic-code
                    keep dynamic code a warning, even when the config file says otherwise
+  --data-report    also list where the package can send data, for the Store's Privacy tab: hosts in
+                   requests, requests with an address not written out, analytics SDKs, and the hosts
+                   the manifest asks for; never changes the exit code
   --config <file>  read the settings from this file instead of looking for one
   --no-config      do not read a config file
   -h, --help       show this help
@@ -64,6 +68,7 @@ export function main(argv: string[], io: Io = {}): number {
         summary: { type: 'string' },
         'fail-on-dynamic-code': { type: 'boolean' },
         'no-fail-on-dynamic-code': { type: 'boolean' },
+        'data-report': { type: 'boolean' },
         config: { type: 'string' },
         'no-config': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
@@ -116,6 +121,11 @@ export function main(argv: string[], io: Io = {}): number {
     }
   }
   const format = (values.format as Format | undefined) ?? config.format ?? 'text';
+  const dataReport = values['data-report'] ?? false;
+  if (dataReport && format === 'sarif' && !values.summary) {
+    err('--data-report has no place in SARIF: add --summary <file>, or use --format text, json or github\n');
+    return 2;
+  }
   const allow = [...(config.allow ?? []), ...(values.allow ?? [])];
   const exclude = [...(config.exclude ?? []), ...(values.exclude ?? [])];
   const strict = values['no-fail-on-dynamic-code'] ? false : (values['fail-on-dynamic-code'] ?? config.failOnDynamicCode ?? false);
@@ -133,7 +143,7 @@ export function main(argv: string[], io: Io = {}): number {
   let unreadable = false;
   for (const target of targets) {
     try {
-      scans.push({ target, result: scanPath(at(target), { allow, exclude }) });
+      scans.push({ target, result: scanPath(at(target), { allow, exclude, dataReport }) });
     } catch (e) {
       err(`${target}: ${(e as Error).message}\n`);
       unreadable = true;
@@ -159,8 +169,12 @@ export function main(argv: string[], io: Io = {}): number {
       const isDir = fs.statSync(at(target)).isDirectory();
       out(formatGithub(target, result, isDir ? path.relative(cwd, at(target)) : null, level));
     } else if (format === 'text') out(formatText(target, result, level));
+    if (result.dataReport && (format === 'text' || format === 'github')) out(formatDataText(target, result.dataReport));
   }
-  const reports = scans.map(({ target, result }) => formatMarkdown(target, result, level));
+  const reports = scans.map(
+    ({ target, result }) =>
+      formatMarkdown(target, result, level) + (result.dataReport ? `\n${formatDataMarkdown(target, result.dataReport)}` : '')
+  );
   if (values.summary) fs.appendFileSync(path.resolve(cwd, values.summary), `${reports.join('\n')}\n`);
   return failed ? 1 : 0;
 }

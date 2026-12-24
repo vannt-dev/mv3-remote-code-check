@@ -1,3 +1,4 @@
+import type { DataHost, DataPlace, DataReport } from './data-report.ts';
 import type { Finding, ScanResult } from './scan.ts';
 
 const RULE_TEXT: Record<Finding['rule'], string> = {
@@ -13,6 +14,7 @@ const RULE_TEXT: Record<Finding['rule'], string> = {
   'obfuscated-code': 'obfuscated code',
   'insecure-request': 'request over plain HTTP',
   'data-in-url': 'data in a URL',
+  'unused-permission': 'permission that looks unused',
 };
 
 /** How a dynamic-code warning is reported: a warning, or an error with --fail-on-dynamic-code. */
@@ -59,6 +61,15 @@ const GROUPS: { rules: Finding['rule'][]; text: string; prefix: string; descript
       'A request (fetch, sendBeacon, XMLHttpRequest, WebSocket, EventSource or a form) goes to another host over ' +
       'http:// or ws://, or an address carries a token, a password or an email address. The Chrome Web Store asks ' +
       'for user data to be sent encrypted, and not in query parameters even over HTTPS ("Purple Copper").',
+  },
+  {
+    rules: ['unused-permission'],
+    text: 'permissions with no use found in the scripts (a guess), which the Chrome Web Store rejects (Purple Potassium)',
+    prefix: 'Permissions',
+    description:
+      'The manifest asks for a permission, and no script of the package names the API it unlocks. The Chrome Web ' +
+      'Store rejects permissions an extension does not use ("Purple Potassium"). This is a guess from the text of ' +
+      'the scripts: check it before you remove the permission.',
   },
 ];
 const groupOf = (rule: Finding['rule']) => GROUPS.find((g) => g.rules.includes(rule));
@@ -256,6 +267,81 @@ export function formatMarkdown(target: string, { files, findings, warnings }: Sc
   groups.forEach((items, i) => {
     if (items.length) text += `\n\`${target}\`: **${items.length}** warning(s): ${GROUPS[i]?.text}.\n\n${table(items)}`;
   });
+  return text;
+}
+
+// Names from the package itself: a line break or an escape code in one must not reach the log.
+const clean = (text: string) => text.replace(/[\p{Cc}\u2028\u2029]/gu, ' ');
+/** The first few of a list, and how many more there are. */
+const some = (items: readonly string[], max: number) =>
+  items.slice(0, max).map(clean).join(', ') + (items.length > max ? ` (+${items.length - max} more)` : '');
+/** How many places of a host or a file are listed; --format json has them all. */
+const PLACES = 3;
+const callsOf = (places: readonly DataPlace[]) => [...new Set(places.map((p) => p.call))].join(', ');
+/** The first places; a file is named once: `a.js:1:20, 1:300, b.js:2:4`. */
+const placesOf = (places: readonly DataPlace[]) =>
+  some(
+    places.map(({ file, line, column, package: pkg }, i) => {
+      const before = i % PLACES ? places[i - 1]?.file : undefined;
+      return `${file === before ? '' : `${file}:`}${line}:${column}${pkg ? ` (npm package ${pkg.name})` : ''}`;
+    }),
+    PLACES
+  );
+
+const DATA_TITLE = 'Where this package can send data';
+const DATA_NOTE =
+  'A guide for the Privacy tab of the Chrome Web Store, read from the text of the package. What a bundled library ' +
+  'collects counts as collected by the extension. Requests made in a way this tool does not know are not listed.';
+
+interface DataSection {
+  title: string;
+  /** How many there are, when a row stands for several. */
+  count?: number;
+  rows: { cells: string[]; note?: string }[];
+}
+
+/** The parts of the data report, each with its heading and rows. */
+function dataSections({ requests, unresolved, loads, sdks, hosts }: DataReport): DataSection[] {
+  const byHost = (list: DataHost[]) => list.map(({ host, places }) => ({ cells: [host, callsOf(places), placesOf(places)] }));
+  return [
+    { title: 'Requests to a host written in the scripts', rows: byHost(requests) },
+    {
+      title: 'Requests whose address is not written out, to check by hand',
+      count: unresolved.reduce((n, { places }) => n + places.length, 0),
+      rows: unresolved.map(({ places, hosts: named }) => ({
+        cells: [placesOf(places), callsOf(places)],
+        ...(named.length ? { note: `hosts named in the file: ${some(named, 10)}` } : {}),
+      })),
+    },
+    { title: 'Loaded by pages and style sheets', rows: byHost(loads) },
+    {
+      title: 'Signs of analytics and error-reporting SDKs',
+      rows: sdks.map(({ name, signs, files }) => ({ cells: [name, some(signs, 5), some(files, 3)] })),
+    },
+    { title: 'Hosts the manifest asks for', rows: hosts.map(({ key, patterns }) => ({ cells: [key, some(patterns, 20)] })) },
+  ];
+}
+
+export function formatDataText(target: string, report: DataReport): string {
+  let text = `\n${target}: ${DATA_TITLE.toLowerCase()}\n`;
+  for (const { title, count, rows } of dataSections(report)) {
+    text += `  ${title}: ${rows.length ? (count ?? rows.length) : 'none'}\n`;
+    for (const { cells, note } of rows) text += `    ${cells.join('  ')}\n${note ? `      ${note}\n` : ''}`;
+  }
+  return `${text}  ${DATA_NOTE.replaceAll('. ', '.\n  ')}\n`;
+}
+
+export function formatDataMarkdown(target: string, report: DataReport): string {
+  // a code span in a table: no backtick, and no bar without a backslash
+  const code = (text: string) => `\`${text.replaceAll('`', "'").replaceAll('|', '\\|')}\``;
+  let text = `### ${DATA_TITLE}\n\n\`${target}\`. ${DATA_NOTE}\n`;
+  for (const { title, count, rows } of dataSections(report)) {
+    text += `\n**${title}:** ${rows.length ? (count ?? rows.length) : 'none'}\n`;
+    if (!rows.length) continue;
+    const width = rows[0]?.cells.length ?? 0;
+    text += `\n|${' |'.repeat(width)}\n|${' --- |'.repeat(width)}\n`;
+    for (const { cells, note } of rows) text += `| ${cells.map(code).join(' | ')}${note ? `<br>${code(note)}` : ''} |\n`;
+  }
   return text;
 }
 

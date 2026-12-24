@@ -2,7 +2,7 @@ import path from 'node:path';
 import { stripRemoteCode } from './patterns.ts';
 import { findRemoteCodeInDir, type ScanOptions } from './scan.ts';
 
-export interface RemoteCodeGuardOptions extends ScanOptions {
+export interface RemoteCodeGuardOptions extends Pick<ScanOptions, 'allow' | 'exclude'> {
   /** Take addresses on script CDNs out of every chunk. Default true. */
   strip?: boolean;
   /** With strip, turn jsPDF's `output('pdfobjectnewwindow')` branch into a throw. Default true. */

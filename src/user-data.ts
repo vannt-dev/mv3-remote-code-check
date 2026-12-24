@@ -31,16 +31,18 @@ export interface UserDataRisk {
 const POLICY_HTTP = 'The Chrome Web Store rejects user data sent without encryption (Purple Copper)';
 const POLICY_URL = 'The Chrome Web Store asks not to put user data in URL query parameters, even over HTTPS (Purple Copper)';
 
-// `fetch`, `navigator.sendBeacon`, `new WebSocket`, `new EventSource` and `xhr.open(method, url)`,
-// each given an address in quotes. The last group is the quote that opens the address.
 const GLOBAL = '(?:(?:window|self|globalThis)\\s*\\.\\s*)?';
-const SINKS = [
-  `(?<![\\w$.])${GLOBAL}fetch\\s*\\(\\s*`,
-  `(?<![\\w$])sendBeacon\\s*\\(\\s*`,
-  `(?<![\\w$.])new\\s+(?:WebSocket|EventSource)\\s*\\(\\s*`,
-  `\\.open\\s*\\(\\s*(?:"[^"\\n]*"|'[^'\\n]*'|[\\w$.]+)\\s*,\\s*`,
+/** The calls that send a request, each as a regular expression that ends where its address starts. */
+export const REQUEST_CALLS: readonly (readonly [call: string, source: string])[] = [
+  ['fetch', `(?<![\\w$.])${GLOBAL}fetch\\s*\\(\\s*`],
+  ['sendBeacon', `(?<![\\w$])sendBeacon\\s*\\(\\s*`],
+  ['WebSocket', `(?<![\\w$.])new\\s+WebSocket\\s*\\(\\s*`],
+  ['EventSource', `(?<![\\w$.])new\\s+EventSource\\s*\\(\\s*`],
+  // xhr.open(method, url)
+  ['XMLHttpRequest', `\\.open\\s*\\(\\s*(?:"[^"\\n]*"|'[^'\\n]*'|\`[^\`\\n]*\`|[\\w$.]+)\\s*,\\s*`],
 ];
-const REQUEST = new RegExp(`(?:${SINKS.join('|')})(["'\`])`, 'g');
+// Each of them given an address in quotes. The last group is the quote that opens the address.
+const REQUEST = new RegExp(`(?:${REQUEST_CALLS.map(([, source]) => source).join('|')})(["'\`])`, 'g');
 
 /** A form in a page that posts to a plain HTTP address. */
 const FORM = /<form\b[^>]*?\saction\s*=\s*(["']?)(http:\/\/[^"'\s>]+)/gi;
@@ -79,7 +81,7 @@ function dataInUrl(url: string): string | undefined {
 }
 
 /** The text of the string literal that opens at `at`, up to its end or its first substitution. */
-function literalAt(code: string, at: number): string {
+export function literalAt(code: string, at: number): string {
   const quote = code[at];
   let j = at + 1;
   while (j < code.length && code[j] !== quote && code[j] !== '\n') {
